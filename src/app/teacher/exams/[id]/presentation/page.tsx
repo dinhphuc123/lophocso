@@ -18,11 +18,13 @@ import {
   Sparkles,
   HelpCircle,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  Download,
+  BarChart2
 } from "lucide-react";
 import { Exam } from "@/lib/types";
 import { MathText } from "@/components/MathText";
-import { QuestionFigures } from "@/components/QuestionFigures";
+import { generateExamPptxBuffer } from "@/lib/pptx-export";
 
 export default function ExamPresentationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: examId } = use(params);
@@ -34,6 +36,9 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
   // Presentation display controls
   const [showAnswer, setShowAnswer] = useState(false);
   const [showExplanation, setShowExplanation] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+  const [exportingPptx, setExportingPptx] = useState(false);
+  const [submissions, setSubmissions] = useState<Array<{ answers?: Record<string, unknown> }>>([]);
   const [fontSize, setFontSize] = useState<"normal" | "large" | "xlarge">("large");
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -85,16 +90,6 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
     }
   }, [currentIndex, totalQ]);
 
-  const toggleFullscreen = useCallback(() => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-      setIsFullscreen(true);
-    } else {
-      document.exitFullscreen().catch(() => {});
-      setIsFullscreen(false);
-    }
-  }, []);
-
   // Keyboard shortcuts: Arrow keys, Space to toggle answer, F to toggle fullscreen
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -118,7 +113,52 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [goToPrev, goToNext, toggleFullscreen]);
+  }, [goToPrev, goToNext]);
+
+  const handleExportPptx = async () => {
+    if (!exam || exportingPptx) return;
+    setExportingPptx(true);
+    try {
+      const bytes = await generateExamPptxBuffer(exam);
+      const blob = new Blob([bytes as unknown as BlobPart], {
+        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${exam.title.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, "_")}.pptx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      alert("Không thể xuất file PowerPoint");
+    } finally {
+      setExportingPptx(false);
+    }
+  };
+
+  const toggleClassStats = async () => {
+    const next = !showStats;
+    setShowStats(next);
+    if (next && submissions.length === 0) {
+      try {
+        const res = await fetch(`/api/exams/${examId}/submissions`);
+        const data = await res.json();
+        if (data.success && Array.isArray(data.submissions)) {
+          setSubmissions(data.submissions);
+        }
+      } catch {}
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen().catch(() => {});
+      setIsFullscreen(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -240,6 +280,16 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
           </div>
 
           <button
+            onClick={handleExportPptx}
+            disabled={exportingPptx}
+            className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="Tải đề thi dạng PowerPoint (.pptx) về máy"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{exportingPptx ? "Đang xuất..." : "Xuất PPTX"}</span>
+          </button>
+
+          <button
             onClick={toggleFullscreen}
             className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
             title="Toàn màn hình (phím F)"
@@ -285,12 +335,16 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
           </div>
 
           {/* Question Image (if any) */}
-          <QuestionFigures
-            imageUrl={q.imageUrl}
-            imageUrls={q.imageUrls}
-            questionNumber={currentIndex + 1}
-            variant="presentation"
-          />
+          {q.imageUrl && (
+            <div className="flex justify-center p-3 bg-white rounded-2xl shadow-inner max-w-lg mx-auto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={q.imageUrl}
+                alt={`Hình minh họa câu ${currentIndex + 1}`}
+                className="max-h-72 object-contain"
+              />
+            </div>
+          )}
         </div>
 
         {/* Multiple Choice Cards */}
@@ -389,6 +443,59 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
           </div>
         )}
 
+        {/* Live Class Answer Distribution Chart */}
+        {showStats && q.type === "multiple_choice" && (() => {
+          const counts: Record<string, number> = { A: 0, B: 0, C: 0, D: 0 };
+          let total = 0;
+          for (const sub of submissions) {
+            const ans = sub.answers?.[q.id];
+            if (typeof ans === "string" && ans in counts) {
+              counts[ans]++;
+              total++;
+            }
+          }
+          const maxCount = Math.max(1, ...Object.values(counts));
+          const barColors: Record<string, string> = {
+            A: "bg-rose-500",
+            B: "bg-blue-500",
+            C: "bg-amber-500",
+            D: "bg-emerald-500",
+          };
+          return (
+            <div className="p-5 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-3 animate-in fade-in-50 duration-200">
+              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-300">
+                <span className="flex items-center gap-2">
+                  <BarChart2 className="w-4 h-4 text-blue-400" />
+                  <span>Biểu đồ thống kê bài nộp của lớp ({total} bài)</span>
+                </span>
+                {total === 0 && <span className="text-slate-500 normal-case font-normal">Chưa có học sinh nào nộp bài</span>}
+              </div>
+              <div className="grid grid-cols-4 gap-3 items-end h-32 pt-2">
+                {(["A", "B", "C", "D"] as const).map((optId) => {
+                  const cnt = counts[optId];
+                  const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
+                  const heightPct = total > 0 ? Math.max(8, Math.round((cnt / maxCount) * 100)) : 8;
+                  const isCorrectOpt = showAnswer && optId === q.correctAnswer;
+                  return (
+                    <div key={optId} className="flex flex-col items-center justify-end h-full gap-1">
+                      <span className="text-xs font-bold text-slate-200">{cnt} ({pct}%)</span>
+                      <div className="w-full max-w-[56px] bg-slate-800 rounded-t-lg h-20 flex items-end overflow-hidden">
+                        <div
+                          className={`w-full rounded-t-lg transition-all duration-500 ${isCorrectOpt ? "bg-emerald-400 ring-2 ring-emerald-300" : barColors[optId]}`}
+                          style={{ height: `${heightPct}%` }}
+                        />
+                      </div>
+                      <span className={`text-sm font-black ${isCorrectOpt ? "text-emerald-400" : "text-slate-300"}`}>
+                        {optId} {isCorrectOpt ? "✓" : ""}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Detailed Explanation Accordion */}
         {showExplanation && q.explanation && (
           <div className={`p-6 sm:p-8 rounded-2xl bg-blue-950/60 border border-blue-800/80 text-blue-100 space-y-3 animate-in fade-in-50 duration-200 ${explanationSizeClass}`}>
@@ -429,6 +536,21 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
             {showAnswer ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             <span>{showAnswer ? "Ẩn đáp án" : "Hiện đáp án (Space)"}</span>
           </button>
+
+          {/* Class Stats Toggle */}
+          {q.type === "multiple_choice" && (
+            <button
+              onClick={toggleClassStats}
+              className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                showStats
+                  ? "bg-indigo-600 border-indigo-500 text-white"
+                  : "border-slate-700 bg-slate-800 text-slate-300 hover:text-white"
+              }`}
+            >
+              <BarChart2 className="w-4 h-4" />
+              <span className="hidden md:inline">Biểu đồ lớp</span>
+            </button>
+          )}
 
           {/* Explanation Toggle */}
           {q.explanation && (

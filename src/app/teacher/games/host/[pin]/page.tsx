@@ -859,6 +859,48 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
               </div>
             )}
 
+            {/* Live Option Distribution Chart on Reveal */}
+            {isReveal && currentQ.type === "multiple_choice" && room.optionCounts && (() => {
+              const counts = room.optionCounts;
+              const total = Object.values(counts).reduce((a, b) => a + b, 0);
+              const maxCount = Math.max(1, ...Object.values(counts));
+              const barColors: Record<string, string> = {
+                A: "bg-red-500",
+                B: "bg-blue-500",
+                C: "bg-amber-500",
+                D: "bg-emerald-500",
+              };
+              return (
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+                    <span>📊 Thống kê lựa chọn của lớp ({total} lượt trả lời)</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-3 items-end h-28 pt-1">
+                    {(["A", "B", "C", "D"] as const).map((optId) => {
+                      const cnt = counts[optId] || 0;
+                      const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
+                      const heightPct = total > 0 ? Math.max(10, Math.round((cnt / maxCount) * 100)) : 10;
+                      const isCorrectOpt = optId === room.correct;
+                      return (
+                        <div key={optId} className="flex flex-col items-center justify-end h-full gap-1">
+                          <span className="text-xs font-bold text-slate-200">{cnt} ({pct}%)</span>
+                          <div className="w-full max-w-[52px] bg-slate-800 rounded-t-lg h-16 flex items-end overflow-hidden">
+                            <div
+                              className={`w-full rounded-t-lg transition-all duration-500 ${isCorrectOpt ? "bg-emerald-400 ring-2 ring-white" : barColors[optId]}`}
+                              style={{ height: `${heightPct}%` }}
+                            />
+                          </div>
+                          <span className={`text-xs font-black ${isCorrectOpt ? "text-emerald-400" : "text-slate-300"}`}>
+                            {optId} {isCorrectOpt ? "✓" : ""}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* True / False Reveal */}
             {isReveal && currentQ.type === "true_false" && typeof room.correct === "object" && room.correct !== null && (
               <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-left space-y-2">

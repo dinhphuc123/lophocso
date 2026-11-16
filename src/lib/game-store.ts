@@ -30,7 +30,7 @@ export interface GamePlayer {
   streak: number;
   lives: number;
   crops: number;
-  lastAnswer?: { questionIndex: number; isCorrect: boolean; earnedScore: number };
+  lastAnswer?: { questionIndex: number; answer?: unknown; isCorrect: boolean; earnedScore: number };
 }
 
 export interface GameRoom {
@@ -74,6 +74,7 @@ export interface RoomView {
   question: PublicQuestion | null;
   correct?: unknown;
   explanation?: string;
+  optionCounts?: Record<string, number>;
   players: PlayerView[];
   farmCrops: number;
   winner?: "class" | "boss";
@@ -197,6 +198,7 @@ export function viewRoom(room: GameRoom): RoomView {
     .sort((a, b) => b.score - a.score);
 
   let correct: unknown;
+  let optionCounts: Record<string, number> | undefined;
   if (room.state === "reveal" && q) {
     correct =
       q.type === "multiple_choice"
@@ -206,6 +208,16 @@ export function viewRoom(room: GameRoom): RoomView {
         : q.type === "short_answer"
         ? q.correctAnswers.join(" hoặc ")
         : undefined;
+
+    if (q.type === "multiple_choice") {
+      optionCounts = { A: 0, B: 0, C: 0, D: 0 };
+      for (const p of Object.values(room.players)) {
+        if (hasAnswered(room, p) && typeof p.lastAnswer?.answer === "string") {
+          const key = p.lastAnswer.answer.toUpperCase();
+          if (key in optionCounts) optionCounts[key]++;
+        }
+      }
+    }
   }
 
   return {
@@ -224,6 +236,7 @@ export function viewRoom(room: GameRoom): RoomView {
     question: inPlay && q ? toPublicQuestion(q) : null,
     correct,
     explanation: room.state === "reveal" ? q?.explanation : undefined,
+    optionCounts,
     players,
     farmCrops: players.reduce((a, p) => a + p.crops, 0),
     winner: room.winner,
@@ -306,7 +319,7 @@ export async function submitPlayerAnswer(pin: string, playerId: string, question
   player.score += earnedScore;
   if (room.mode === "arena") room.bossHp = Math.max(0, room.bossHp - earnedScore);
   if ((room.mode === "farm" || room.mode === "cyber_gates") && isCorrect) player.crops += 1;
-  player.lastAnswer = { questionIndex, isCorrect, earnedScore };
+  player.lastAnswer = { questionIndex, answer, isCorrect, earnedScore };
 
   tick(room);
   await notify(room);
