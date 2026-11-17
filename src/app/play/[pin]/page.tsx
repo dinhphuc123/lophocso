@@ -10,15 +10,24 @@ import {
   Flame, 
   Trophy, 
   Send,
-  Heart
+  Heart,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { RoomView, PlayerView } from "@/lib/game-store";
 import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
 import { CyberShieldTray } from "@/components/games/CyberGatesView";
-import { playSfx, launchConfetti, triggerHaptic } from "@/lib/effects";
+import { playSfx, launchConfetti, triggerHaptic, setSoundMuted, getSoundMuted } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
+
+const KAHOOT_CHOICES: Record<string, { symbol: string; bg: string }> = {
+  A: { symbol: "▲", bg: "bg-red-600 active:bg-red-700 shadow-red-600/30" },
+  B: { symbol: "◆", bg: "bg-blue-600 active:bg-blue-700 shadow-blue-600/30" },
+  C: { symbol: "●", bg: "bg-amber-600 active:bg-amber-700 shadow-amber-600/30" },
+  D: { symbol: "■", bg: "bg-emerald-600 active:bg-emerald-700 shadow-emerald-600/30" },
+};
 
 function PlaySessionContent({ pin }: { pin: string }) {
   const searchParams = useSearchParams();
@@ -36,6 +45,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
   const [shortAnswerInput, setShortAnswerInput] = useState("");
   const [tfAnswers, setTfAnswers] = useState<Record<string, boolean>>({});
   const [studentClueOpen, setStudentClueOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
+
+  const toggleSound = () => {
+    const nextMuted = !muted;
+    setSoundMuted(nextMuted);
+    setMuted(nextMuted);
+  };
 
   // 1. Join room (persisting player id across page reloads)
   useEffect(() => {
@@ -137,13 +153,22 @@ function PlaySessionContent({ pin }: { pin: string }) {
     }
   }, [currentIdx, prevIdx]);
 
-  // Audio & confetti transitions for student
+  // Audio, haptic & confetti transitions for student
   const prevRoomState = useRef<string | null>(null);
   useEffect(() => {
     if (!room) return;
     if (prevRoomState.current && prevRoomState.current !== room.state) {
       if (room.state === "reveal") {
-        playSfx(player?.lastCorrect ? "correct" : "wrong");
+        if (player?.lastCorrect) {
+          playSfx("correct");
+          triggerHaptic("correct");
+        } else {
+          playSfx("wrong");
+          triggerHaptic("wrong");
+        }
+      } else if (room.state === "question") {
+        playSfx("countdown");
+        triggerHaptic("tap");
       } else if (room.state === "ended") {
         playSfx("victory");
         const allPlayers = room.players ? [...room.players] : [];
@@ -235,30 +260,42 @@ function PlaySessionContent({ pin }: { pin: string }) {
   if (room.state === "lobby") {
     const av = getAvatarInfo(player.avatar);
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-6 text-center">
-        <div className="text-xs text-slate-400 font-mono">PIN: {pin}</div>
+      <div className="min-h-screen bg-gradient-to-b from-indigo-950 via-slate-950 to-slate-950 text-white flex flex-col justify-between p-6 text-center select-none">
+        <div className="flex items-center justify-between text-xs text-indigo-300 font-mono">
+          <span className="font-bold">MÃ PIN: {pin}</span>
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="p-2 rounded-xl bg-slate-900 border border-indigo-500/40 text-indigo-300 hover:text-white transition-colors cursor-pointer"
+            title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
+          </button>
+        </div>
 
-        <div className="space-y-4 my-auto">
-          <div className={`w-24 h-24 rounded-3xl bg-gradient-to-tr ${av.color} mx-auto flex items-center justify-center text-5xl shadow-2xl shadow-amber-500/20 animate-bounce duration-1000`}>
+        <div className="space-y-5 my-auto">
+          <div className={`w-28 h-28 rounded-3xl bg-gradient-to-tr ${av.color} mx-auto flex items-center justify-center text-6xl shadow-2xl shadow-indigo-500/30 animate-bounce duration-1000`}>
             {av.emoji}
           </div>
 
-          <div className="space-y-1">
-            <h2 className="text-2xl font-black text-white">{player.name}</h2>
-            <div className="text-xs text-amber-300 font-semibold">{av.name} · {av.desc}</div>
-            <p className="text-xs text-emerald-400 font-bold flex items-center justify-center gap-1.5 pt-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>Đã vào phòng thi an toàn!</span>
+          <div className="space-y-2">
+            <h2 className="text-3xl font-black text-white">{player.name}</h2>
+            <div className="inline-block px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-xs text-amber-300 font-bold">
+              {av.name} · {av.desc}
+            </div>
+            <p className="text-sm text-emerald-400 font-black flex items-center justify-center gap-2 pt-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+              <span>Bạn đã vào phòng!</span>
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-slate-300 max-w-xs mx-auto animate-pulse">
-            👀 Hãy nhìn lên màn hình máy chiếu của Thầy/Cô để theo dõi câu hỏi nhé!
+          <div className="p-4 rounded-2xl bg-slate-900/90 border border-indigo-500/30 text-xs text-indigo-200 max-w-xs mx-auto leading-relaxed shadow-lg">
+            👀 Thấy tên mình trên màn hình máy chiếu của Thầy/Cô chưa? Hãy quan sát máy chiếu để sẵn sàng trả lời!
           </div>
         </div>
 
-        <div className="text-[11px] text-slate-500">
-          Lớp Học Số · Đấu trí tương tác lớp học
+        <div className="text-[11px] text-indigo-400/80">
+          Lớp Học Số · Trải nghiệm Đấu trường Kahoot
         </div>
       </div>
     );
@@ -270,32 +307,48 @@ function PlaySessionContent({ pin }: { pin: string }) {
   if (room.state === "reveal") {
     const isCorrect = player.lastCorrect ?? false;
     const earned = player.lastEarned ?? 0;
+    const allPlayers: PlayerView[] = room.players ? [...room.players] : [];
+    allPlayers.sort((a, b) => b.score - a.score);
+    const myRank = allPlayers.findIndex((p) => p.id === player.id) + 1;
+    const correctOpt = typeof room.correct === "string" ? room.correct : null;
 
     return (
-      <div className={`min-h-screen text-white flex flex-col justify-between p-6 text-center ${
-        isCorrect ? "bg-emerald-950" : "bg-rose-950"
+      <div className={`min-h-screen text-white flex flex-col justify-between p-6 text-center select-none transition-all duration-500 ${
+        isCorrect 
+          ? "bg-gradient-to-b from-emerald-600 via-emerald-800 to-slate-950" 
+          : "bg-gradient-to-b from-rose-600 via-rose-900 to-slate-950"
       }`}>
-        <div className="text-xs opacity-75 font-mono">CÂU {room.currentQuestionIndex + 1}</div>
+        <div className="flex items-center justify-between text-xs opacity-90 font-mono">
+          <span className="font-bold">CÂU {room.currentQuestionIndex + 1} / {room.totalQuestions}</span>
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="p-1.5 rounded-lg bg-black/20 hover:bg-black/40 transition-colors"
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+        </div>
 
         <div className="space-y-4 my-auto animate-in zoom-in-75 duration-300">
-          <div className={`w-24 h-24 rounded-full mx-auto flex items-center justify-center text-4xl shadow-2xl ${
-            isCorrect ? "bg-emerald-500 text-white" : "bg-rose-500 text-white"
+          <div className={`w-28 h-28 rounded-full mx-auto flex items-center justify-center text-5xl shadow-2xl ${
+            isCorrect ? "bg-white text-emerald-600" : "bg-white text-rose-600"
           }`}>
-            {isCorrect ? <Check className="w-12 h-12 stroke-[3]" /> : <X className="w-12 h-12 stroke-[3]" />}
+            {isCorrect ? <Check className="w-16 h-16 stroke-[3.5]" /> : <X className="w-16 h-16 stroke-[3.5]" />}
           </div>
 
-          <div className="space-y-1">
-            <h2 className="text-3xl font-black tracking-tight">
-              {isCorrect ? "CHÍNH XÁC!" : "CHƯA ĐÚNG!"}
+          <div className="space-y-2">
+            <h2 className="text-4xl font-black tracking-tight drop-shadow-md">
+              {isCorrect ? "CHÍNH XÁC! 🎉" : "CHƯA ĐÚNG RỒI! 😢"}
             </h2>
-            {isCorrect && (
+
+            {isCorrect ? (
               <div className="space-y-2">
-                <div className="text-base font-bold text-amber-300 flex items-center justify-center gap-1.5">
-                  <Flame className="w-4 h-4 fill-amber-300" />
-                  <span>+{earned} ĐIỂM (Chuỗi x{player.streak})</span>
+                <div className="text-lg font-black text-amber-300 flex items-center justify-center gap-2 drop-shadow">
+                  <Flame className="w-5 h-5 fill-amber-300 text-amber-400" />
+                  <span>+{earned} ĐIỂM (Chuỗi 🔥 ×{player.streak})</span>
                 </div>
                 {room.mode === "cyber_gates" && (
-                  <div className="p-3 rounded-2xl bg-emerald-900/60 border border-amber-400/60 max-w-xs mx-auto space-y-1">
+                  <div className="p-3 rounded-2xl bg-emerald-900/80 border border-amber-400/60 max-w-xs mx-auto space-y-1">
                     <div className="text-xs font-extrabold text-amber-300">
                       🔑 +1 Chìa Khóa Vàng &amp; Mảnh Khiên ({player.crops}/5)
                     </div>
@@ -305,31 +358,43 @@ function PlaySessionContent({ pin }: { pin: string }) {
                   </div>
                 )}
               </div>
-            )}
-            {!isCorrect && (
-              <p className="text-xs opacity-80">
-                {room.mode === "bomb"
-                  ? "💥 Bạn bị nổ bom và mất 1 tim!"
-                  : room.mode === "golden_bell"
-                  ? "🔔 Sai rồi — bạn bị loại khỏi sân đấu!"
-                  : room.mode === "dance"
-                  ? "😢 Chuỗi combo bị phá vỡ! Lấy lại nhịp nào!"
-                  : room.mode === "race"
-                  ? "🏎️ Trượt! Đối thủ đang bứt phá về đích rồi!"
-                  : room.mode === "cyber_gates"
-                  ? "🔒 Chưa mở được ổ khóa cổng này! Hãy xem giải mã trên màn hình chiếu nhé!"
-                  : "Đừng nản, tập trung cho câu tiếp theo nhé!"}
-              </p>
+            ) : (
+              <div className="space-y-2">
+                {correctOpt && (
+                  <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/20 backdrop-blur-md text-white text-sm font-bold">
+                    <span>Đáp án đúng:</span>
+                    <span className="font-mono text-amber-300 font-black">
+                      {KAHOOT_CHOICES[correctOpt]?.symbol} {correctOpt}
+                    </span>
+                  </div>
+                )}
+                <p className="text-xs opacity-90 max-w-xs mx-auto">
+                  {room.mode === "bomb"
+                    ? "💥 Bạn bị nổ bom và mất 1 tim!"
+                    : room.mode === "golden_bell"
+                    ? "🔔 Bạn bị loại khỏi sân đấu!"
+                    : room.mode === "dance"
+                    ? "Chuỗi combo bị phá vỡ! Lấy lại nhịp ở câu sau nhé!"
+                    : "Đừng nản lòng, hãy tập trung bứt phá ở câu tiếp theo!"}
+                </p>
+              </div>
             )}
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-black/20 border border-white/10 max-w-xs mx-auto text-xs font-mono font-bold">
-            Tổng điểm của em: <span className="text-amber-300 text-base">{player.score}</span> điểm
+          {/* Rank & Score Banner */}
+          <div className="p-4 rounded-2xl bg-black/40 border border-white/20 max-w-xs mx-auto space-y-1.5 backdrop-blur-md shadow-xl">
+            <div className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center justify-center gap-1.5">
+              <Trophy className="w-4 h-4 text-amber-300" />
+              <span>Đang xếp Hạng #{myRank} trên {allPlayers.length} bạn</span>
+            </div>
+            <div className="text-xs font-mono font-bold text-slate-200">
+              Tổng điểm hiện tại: <span className="text-amber-300 text-base">{player.score}</span> điểm
+            </div>
           </div>
         </div>
 
-        <div className="text-xs opacity-75 animate-pulse">
-          Chờ thầy cô chuyển sang câu hỏi kế tiếp...
+        <div className="text-xs opacity-75 animate-pulse font-medium">
+          Quan sát máy chiếu để xem bảng xếp hạng cả lớp...
         </div>
       </div>
     );
@@ -457,6 +522,14 @@ function PlaySessionContent({ pin }: { pin: string }) {
             {room.mode === "cyber_gates" && (
               <CyberShieldTray unlockedCount={player.crops ?? 0} totalGates={Math.min(5, room.totalQuestions)} />
             )}
+            <button
+              type="button"
+              onClick={toggleSound}
+              className="p-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white"
+              title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+            >
+              {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-amber-400" />}
+            </button>
             <span className="text-slate-300">{player.name}</span>
             <span className="font-mono text-amber-300 bg-slate-900 px-2 py-0.5 rounded-md border border-slate-800">
               {player.score} đ
@@ -481,12 +554,24 @@ function PlaySessionContent({ pin }: { pin: string }) {
       {/* When answer submitted: waiting state */}
       {hasSubmittedThisQ ? (
         <div className="my-auto text-center space-y-4 animate-in fade-in-50 duration-200">
-          <div className="w-20 h-20 rounded-full bg-slate-900 border-2 border-amber-400 text-amber-400 mx-auto flex items-center justify-center text-2xl font-black shadow-lg shadow-amber-400/10">
-            {typeof selectedAnswer === "string" ? selectedAnswer : "✓"}
+          <div className="w-24 h-24 rounded-3xl bg-indigo-950/80 border-2 border-amber-400 text-amber-300 mx-auto flex flex-col items-center justify-center shadow-xl shadow-amber-400/20 animate-pulse">
+            {typeof selectedAnswer === "string" && selectedAnswer in KAHOOT_CHOICES ? (
+              <>
+                <span className="text-3xl font-black">{KAHOOT_CHOICES[selectedAnswer].symbol}</span>
+                <span className="text-sm font-black">{selectedAnswer}</span>
+              </>
+            ) : (
+              <Check className="w-10 h-10 text-emerald-400 stroke-[3]" />
+            )}
           </div>
-          <div className="space-y-1">
-            <h3 className="text-xl font-bold text-white">Đã ghi nhận câu trả lời!</h3>
-            <p className="text-xs text-slate-400">Hãy quan sát màn hình lớp học để xem kết quả...</p>
+          <div className="space-y-1.5">
+            <h3 className="text-2xl font-black text-white">Đã gửi câu trả lời!</h3>
+            <p className="text-xs text-indigo-200">Hãy quan sát màn hình máy chiếu để xem kết quả...</p>
+            <div className="pt-2 flex items-center justify-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce" />
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce [animation-delay:0.2s]" />
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce [animation-delay:0.4s]" />
+            </div>
           </div>
         </div>
       ) : (
@@ -534,16 +619,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
             );
           })()}
 
-          {/* MULTIPLE CHOICE */}
+          {/* MULTIPLE CHOICE: 4 Kahoot Shapes (▲, ◆, ●, ■) */}
           {(!currentQ || currentQ.type === "multiple_choice") && (
             <div className="grid grid-cols-2 gap-3.5">
               {(["A", "B", "C", "D"] as const).map((ch) => {
-                const colors: Record<string, string> = {
-                  A: "bg-red-600 active:bg-red-700 shadow-red-600/30",
-                  B: "bg-blue-600 active:bg-blue-700 shadow-blue-600/30",
-                  C: "bg-amber-600 active:bg-amber-700 shadow-amber-600/30",
-                  D: "bg-emerald-600 active:bg-emerald-700 shadow-emerald-600/30",
-                };
+                const kMeta = KAHOOT_CHOICES[ch];
                 const optText = currentQ?.options?.find((o) => o.id === ch)?.text;
 
                 return (
@@ -551,11 +631,14 @@ function PlaySessionContent({ pin }: { pin: string }) {
                     key={ch}
                     type="button"
                     onClick={() => handleAnswer(ch)}
-                    className={`${colors[ch]} rounded-3xl text-white font-bold min-h-[4.5rem] flex flex-col items-center justify-center gap-1 px-3 py-2 shadow-lg active:scale-95 transition-transform cursor-pointer`}
+                    className={`${kMeta.bg} rounded-3xl text-white font-bold min-h-[5rem] flex flex-col items-center justify-center gap-1 px-3 py-2.5 shadow-lg active:scale-95 transition-transform cursor-pointer`}
                   >
-                    <span className="text-2xl font-black">{ch}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-2xl drop-shadow">{kMeta.symbol}</span>
+                      <span className="text-2xl font-black">{ch}</span>
+                    </div>
                     {optText && (
-                      <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 opacity-90">
+                      <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 opacity-95">
                         <MathText content={optText} />
                       </span>
                     )}

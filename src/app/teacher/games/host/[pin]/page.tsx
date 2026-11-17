@@ -20,7 +20,8 @@ import {
   BookOpen,
   X,
   QrCode,
-  Maximize2
+  Maximize2,
+  Trophy
 } from "lucide-react";
 import { RoomView, PlayerView } from "@/lib/game-store";
 import { getCyberGateStageMeta, CYBER_GATES_PACKS } from "@/lib/cyber-gates-presets";
@@ -29,6 +30,13 @@ import { MathText } from "@/components/MathText";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { playSfx, launchConfetti, setSoundMuted, playLobbyBgm, playCountdownBgm, stopBgm } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
+
+const KAHOOT_CHOICES: Record<string, { symbol: string; bg: string; bar: string }> = {
+  A: { symbol: "▲", bg: "bg-red-600 hover:bg-red-700 border-red-500", bar: "bg-red-500" },
+  B: { symbol: "◆", bg: "bg-blue-600 hover:bg-blue-700 border-blue-500", bar: "bg-blue-500" },
+  C: { symbol: "●", bg: "bg-amber-600 hover:bg-amber-700 border-amber-500", bar: "bg-amber-500" },
+  D: { symbol: "■", bg: "bg-emerald-600 hover:bg-emerald-700 border-emerald-500", bar: "bg-emerald-500" },
+};
 
 export default function GameHostPage({ params }: { params: Promise<{ pin: string }> }) {
   const { pin } = use(params);
@@ -40,6 +48,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   const [clueOpen, setClueOpen] = useState(false);
   const [isSpeakingTts, setIsSpeakingTts] = useState(false);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
+  const [leaderboardModalOpen, setLeaderboardModalOpen] = useState(false);
 
   // Auto-save game results state
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -100,6 +109,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
   useEffect(() => {
     setClueOpen(false);
+    setLeaderboardModalOpen(false);
     stopVietnameseSpeech();
     setIsSpeakingTts(false);
   }, [room?.currentQuestionIndex, room?.state]);
@@ -851,30 +861,26 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
               </div>
             )}
 
-            {/* Multiple Choice Options */}
+            {/* Multiple Choice Options with Kahoot Shapes (▲, ◆, ●, ■) */}
             {currentQ.type === "multiple_choice" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
                 {currentQ.options.map((opt) => {
                   const isCorrect = isReveal && opt.id === room.correct;
-                  const bgColors: Record<string, string> = {
-                    A: "bg-red-600 hover:bg-red-700 border-red-500",
-                    B: "bg-blue-600 hover:bg-blue-700 border-blue-500",
-                    C: "bg-amber-600 hover:bg-amber-700 border-amber-500",
-                    D: "bg-emerald-600 hover:bg-emerald-700 border-emerald-500",
-                  };
+                  const kMeta = KAHOOT_CHOICES[opt.id] || { symbol: "", bg: "bg-slate-800", bar: "bg-slate-500" };
 
                   return (
                     <div
                       key={opt.id}
                       className={`p-4 sm:p-5 rounded-2xl border-2 text-white shadow-md flex items-center justify-between transition-all ${
-                        bgColors[opt.id] || "bg-slate-800"
+                        kMeta.bg
                       } ${isReveal && !isCorrect ? "opacity-30" : ""} ${
                         isReveal && isCorrect ? "ring-4 ring-white scale-102 font-bold" : ""
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
-                        <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center font-black text-base shrink-0">
-                          {opt.id}
+                        <span className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center font-black text-base shrink-0 gap-1.5 shadow-inner">
+                          <span className="text-xl drop-shadow">{kMeta.symbol}</span>
+                          <span>{opt.id}</span>
                         </span>
                         <span className="text-[18pt] sm:text-[20pt] font-semibold leading-snug">
                           <MathText content={opt.text} />
@@ -895,12 +901,6 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
               const counts = room.optionCounts;
               const total = Object.values(counts).reduce((a, b) => a + b, 0);
               const maxCount = Math.max(1, ...Object.values(counts));
-              const barColors: Record<string, string> = {
-                A: "bg-red-500",
-                B: "bg-blue-500",
-                C: "bg-amber-500",
-                D: "bg-emerald-500",
-              };
               return (
                 <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
                   <div className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center justify-between">
@@ -912,17 +912,20 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                       const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
                       const heightPct = total > 0 ? Math.max(10, Math.round((cnt / maxCount) * 100)) : 10;
                       const isCorrectOpt = optId === room.correct;
+                      const kMeta = KAHOOT_CHOICES[optId];
                       return (
                         <div key={optId} className="flex flex-col items-center justify-end h-full gap-1">
                           <span className="text-xs font-bold text-slate-200">{cnt} ({pct}%)</span>
                           <div className="w-full max-w-[52px] bg-slate-800 rounded-t-lg h-16 flex items-end overflow-hidden">
                             <div
-                              className={`w-full rounded-t-lg transition-all duration-500 ${isCorrectOpt ? "bg-emerald-400 ring-2 ring-white" : barColors[optId]}`}
+                              className={`w-full rounded-t-lg transition-all duration-500 ${isCorrectOpt ? "bg-emerald-400 ring-2 ring-white" : kMeta.bar}`}
                               style={{ height: `${heightPct}%` }}
                             />
                           </div>
-                          <span className={`text-xs font-black ${isCorrectOpt ? "text-emerald-400" : "text-slate-300"}`}>
-                            {optId} {isCorrectOpt ? "✓" : ""}
+                          <span className={`text-xs font-black flex items-center gap-1 ${isCorrectOpt ? "text-emerald-400 font-extrabold" : "text-slate-300"}`}>
+                            <span>{kMeta.symbol}</span>
+                            <span>{optId}</span>
+                            {isCorrectOpt && <span>✓</span>}
                           </span>
                         </div>
                       );
@@ -1004,19 +1007,110 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                 Hiển thị đáp án đúng
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => sendControl("next")}
-                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-md"
-              >
-                <span>
-                  {room.currentQuestionIndex + 1 < room.totalQuestions ? "Câu tiếp theo" : "Xem bảng xếp hạng"}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSfx("victory");
+                    setLeaderboardModalOpen(true);
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-lg shadow-amber-500/20"
+                >
+                  <Trophy className="w-4 h-4" />
+                  <span>Bảng xếp hạng Top 5</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sendControl("next")}
+                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-md"
+                >
+                  <span>
+                    {room.currentQuestionIndex + 1 < room.totalQuestions ? "Câu tiếp theo" : "Xem tổng kết"}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </>
             )}
           </div>
         </div>
+        {/* Kahoot-style Leaderboard Modal between questions */}
+        {leaderboardModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-200">
+            <div className="max-w-2xl w-full p-6 sm:p-8 rounded-3xl bg-slate-900 border-2 border-indigo-500/50 shadow-2xl space-y-6 text-center">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-amber-400 uppercase tracking-widest flex items-center justify-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-400" />
+                  <span>BẢNG XẾP HẠNG TOP 5 · SAU CÂU {room.currentQuestionIndex + 1}/{room.totalQuestions}</span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-black text-white">
+                  Đỉnh Cao Tri Thức
+                </h2>
+              </div>
+
+              {/* Top 5 list */}
+              <div className="space-y-2.5 max-w-lg mx-auto">
+                {playersList.slice(0, 5).map((p, idx) => {
+                  const av = getAvatarInfo(p.avatar);
+                  const rankMedals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+                  const rankBg = [
+                    "bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-transparent border-amber-400/80 shadow-amber-500/10",
+                    "bg-gradient-to-r from-slate-300/20 via-slate-300/10 to-transparent border-slate-300/80 shadow-slate-300/10",
+                    "bg-gradient-to-r from-amber-700/20 via-amber-700/10 to-transparent border-amber-600/80 shadow-amber-700/10",
+                    "bg-slate-950/80 border-slate-800",
+                    "bg-slate-950/80 border-slate-800",
+                  ];
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between p-3.5 rounded-2xl border-2 transition-all shadow-md ${rankBg[idx] || "bg-slate-950/80 border-slate-800"}`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="text-2xl w-8 text-center">{rankMedals[idx] || `#${idx + 1}`}</span>
+                        <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-xl shadow-inner">
+                          {av.emoji}
+                        </div>
+                        <div className="text-left">
+                          <div className="text-base font-bold text-white leading-tight">{p.name}</div>
+                          {p.streak > 1 && (
+                            <div className="text-[11px] font-extrabold text-amber-400 flex items-center gap-1">
+                              <Flame className="w-3 h-3 fill-amber-400" />
+                              <span>Chuỗi ×{p.streak} đúng liên tiếp!</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="font-mono text-xl font-black text-amber-300 bg-black/40 px-3.5 py-1.5 rounded-xl border border-white/10">
+                        {p.score} đ
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex items-center justify-between border-t border-slate-800 pt-4 max-w-lg mx-auto">
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+                >
+                  Quay lại xem đáp án
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeaderboardModalOpen(false);
+                    sendControl("next");
+                  }}
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-blue-500/20 cursor-pointer"
+                >
+                  <span>{room.currentQuestionIndex + 1 < room.totalQuestions ? "Câu tiếp theo" : "Xem Tổng Kết"}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {qrModalElement}
       </div>
     );
