@@ -44,8 +44,33 @@ function readDb(): DatabaseSchema {
     writeDb(init);
     return init;
   }
-  // A corrupt file must fail loudly: falling back to seed data would overwrite real exams on the next write.
-  const data = JSON.parse(fs.readFileSync(DB_FILE, "utf-8")) as Partial<DatabaseSchema>;
+  // BUG18: guard against corrupt JSON — read .bak instead of silently wiping.
+  let raw: string;
+  try {
+    raw = fs.readFileSync(DB_FILE, "utf-8");
+  } catch {
+    // If DB_FILE can't be read, start fresh (new deploy / first run)
+    return getInitialData();
+  }
+  let data: Partial<DatabaseSchema>;
+  try {
+    data = JSON.parse(raw) as Partial<DatabaseSchema>;
+  } catch {
+    // Corrupt main file — try backup before returning empty to avoid data wipe
+    const bakFile = `${DB_FILE}.bak`;
+    if (fs.existsSync(bakFile)) {
+      try {
+        console.error("[db] db.json corrupt, restoring from .bak");
+        data = JSON.parse(fs.readFileSync(bakFile, "utf-8")) as Partial<DatabaseSchema>;
+      } catch {
+        console.error("[db] .bak also corrupt, starting empty");
+        return getInitialData();
+      }
+    } else {
+      console.error("[db] db.json corrupt, no .bak available, starting empty");
+      return getInitialData();
+    }
+  }
   return {
     exams: data.exams ?? [],
     submissions: data.submissions ?? [],

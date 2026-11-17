@@ -13,6 +13,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "Thiếu mã đề thi examId" }, { status: 400 });
     }
 
+    // BUG13: validate mode against allowed values to prevent arbitrary strings in game state
+    const VALID_MODES = ["arena", "bomb", "farm", "race", "golden_bell", "dance", "cyber_gates"];
+    if (!VALID_MODES.includes(mode)) {
+      return NextResponse.json({ success: false, error: "Chế độ chơi không hợp lệ" }, { status: 400 });
+    }
+
     const room = await createGameRoom(examId, mode as GameMode);
     return NextResponse.json({ success: true, room: viewRoom(room) });
   } catch (err: unknown) {

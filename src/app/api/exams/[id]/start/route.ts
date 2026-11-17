@@ -9,7 +9,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   const { id } = await params;
   const exam = await getExamWithFallback(id);
-  if (!exam || exam.status === "draft" || exam.status === "closed") {
+  if (!exam) {
+    return NextResponse.json({ success: false, error: "Đề thi không tồn tại" }, { status: 404 });
+  }
+  if (exam.status === "draft" || exam.status === "closed") {
     return NextResponse.json({ success: false, error: "Đề thi chưa mở hoặc đã đóng" }, { status: 403 });
   }
   const { studentName, studentClass } = await req.json().catch(() => ({}));

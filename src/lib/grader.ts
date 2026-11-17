@@ -24,7 +24,8 @@ function gradeQuestion(q: Exam["questions"][number], userAns: unknown): Detail {
       : q.type === "short_answer"
       ? 0.5
       : 0.25;
-  const maxPoints = q.points || defaultPts;
+  // BUG21: q.points === 0 is a valid intentional value; don't fall back to defaultPts for it
+  const maxPoints = q.points != null ? q.points : defaultPts;
   const base = { questionId: q.id, maxPoints, explanation: q.explanation };
 
   if (q.type === "multiple_choice") {
@@ -36,7 +37,11 @@ function gradeQuestion(q: Exam["questions"][number], userAns: unknown): Detail {
     // BGD 2025: 1 sub-item right 0.1, 2 → 0.25, 3 → 0.5, 4 → 1.0 (scaled by the question's max points)
     const sub = (userAns as Record<string, boolean>) || {};
     const right = q.subQuestions.filter((s) => sub[s.id] === s.isCorrect).length;
-    const ratio = [0, 0.1, 0.25, 0.5, 1][Math.min(right, 4)];
+    // BUG20: ratio table only has 5 entries (0-4). For >4 sub-questions, scale proportionally.
+    const RATIO_TABLE = [0, 0.1, 0.25, 0.5, 1];
+    const ratio = q.subQuestions.length <= 4
+      ? (RATIO_TABLE[right] ?? 1)
+      : right === q.subQuestions.length ? 1 : right / q.subQuestions.length;
     return {
       ...base,
       isCorrect: right === q.subQuestions.length && right > 0,

@@ -64,7 +64,7 @@ export async function POST(req: Request) {
   const denied = await teacherOnly(req);
   if (denied) return denied;
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const { title, subject, targetClass, durationMinutes, deadline, rawText, questions } = body;
 
     if (!title || !title.trim()) {

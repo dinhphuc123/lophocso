@@ -63,9 +63,10 @@ export async function POST(req: Request) {
 
     // Create submissions for each awarded player
     const nowIso = new Date().toISOString();
+    const baseTs = Date.now().toString(36);
     for (const p of eligiblePlayers) {
       const sub: StudentSubmission = {
-        id: `sub-bonus-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `sub-bonus-${baseTs}-${Math.random().toString(36).slice(2, 8)}`,
         examId: bonusExam.id,
         studentName: p.name,
         studentClass: className,

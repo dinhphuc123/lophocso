@@ -4,7 +4,7 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!rateLimit(`hb:${clientIp(req)}`, 180, 60_000)) {
-    return NextResponse.json({ success: false, error: "Rate limit" }, { status: 429 });
+    return NextResponse.json({ success: false, error: "Quá nhiều yêu cầu, thử lại sau" }, { status: 429 });
   }
 
   const { id } = await params;
@@ -24,6 +24,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     typeof answeredCount === "number" ? answeredCount : undefined,
     typeof totalQuestions === "number" ? totalQuestions : undefined
   );
+
+  if (!attempt) {
+    return NextResponse.json({ success: false, error: "Phiên làm bài không tồn tại" }, { status: 404 });
+  }
 
   return NextResponse.json({ success: true, attempt });
 }

@@ -73,7 +73,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (targetClass !== undefined) exam.targetClass = String(targetClass).trim();
     if (durationMinutes !== undefined) exam.durationMinutes = Number(durationMinutes) || 45;
     if (deadline !== undefined) exam.deadline = deadline ? String(deadline) : undefined;
-    if (status !== undefined) exam.status = status;
+    // BUG25: validate status against allowed values to prevent arbitrary strings
+    if (status !== undefined) {
+      const VALID_STATUSES: Exam["status"][] = ["open", "draft", "closed"];
+      if (!VALID_STATUSES.includes(status)) {
+        return NextResponse.json({ success: false, error: "Trạng thái đề thi không hợp lệ" }, { status: 400 });
+      }
+      exam.status = status;
+    }
     if (title !== undefined) exam.title = String(title).trim();
     if (subject !== undefined) exam.subject = String(subject).trim();
     if (Array.isArray(questions)) exam.questions = questions;
