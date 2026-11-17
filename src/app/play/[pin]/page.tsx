@@ -17,6 +17,8 @@ import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
 import { CyberShieldTray } from "@/components/games/CyberGatesView";
 import { playSfx, launchConfetti, triggerHaptic } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
+import { MathText } from "@/components/MathText";
+import { QuestionFigures } from "@/components/QuestionFigures";
 
 function PlaySessionContent({ pin }: { pin: string }) {
   const searchParams = useSearchParams();
@@ -490,6 +492,20 @@ function PlaySessionContent({ pin }: { pin: string }) {
       ) : (
         /* Action buttons for answering */
         <div className="my-auto w-full max-w-md mx-auto space-y-3">
+          {/* Question text display */}
+          {currentQ && (
+            <div className="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-sm text-white leading-relaxed space-y-2">
+              <MathText content={currentQ.text} className="block" />
+              {(currentQ.imageUrl || (currentQ.imageUrls && currentQ.imageUrls.length > 0)) && (
+                <QuestionFigures
+                  imageUrl={currentQ.imageUrl}
+                  imageUrls={currentQ.imageUrls}
+                  questionNumber={room.currentQuestionIndex + 1}
+                  variant="presentation"
+                />
+              )}
+            </div>
+          )}
           {room.mode === "cyber_gates" && (() => {
             const meta = getCyberGateStageMeta(room.examId, room.currentQuestionIndex);
             return (
@@ -520,7 +536,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
 
           {/* MULTIPLE CHOICE */}
           {(!currentQ || currentQ.type === "multiple_choice") && (
-            <div className="grid grid-cols-2 gap-3.5 h-[65vh]">
+            <div className="grid grid-cols-2 gap-3.5">
               {(["A", "B", "C", "D"] as const).map((ch) => {
                 const colors: Record<string, string> = {
                   A: "bg-red-600 active:bg-red-700 shadow-red-600/30",
@@ -528,15 +544,21 @@ function PlaySessionContent({ pin }: { pin: string }) {
                   C: "bg-amber-600 active:bg-amber-700 shadow-amber-600/30",
                   D: "bg-emerald-600 active:bg-emerald-700 shadow-emerald-600/30",
                 };
+                const optText = currentQ?.options?.find((o) => o.id === ch)?.text;
 
                 return (
                   <button
                     key={ch}
                     type="button"
                     onClick={() => handleAnswer(ch)}
-                    className={`${colors[ch]} rounded-3xl text-white font-black text-4xl flex items-center justify-center shadow-lg active:scale-95 transition-transform cursor-pointer`}
+                    className={`${colors[ch]} rounded-3xl text-white font-bold min-h-[4.5rem] flex flex-col items-center justify-center gap-1 px-3 py-2 shadow-lg active:scale-95 transition-transform cursor-pointer`}
                   >
-                    {ch}
+                    <span className="text-2xl font-black">{ch}</span>
+                    {optText && (
+                      <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 opacity-90">
+                        <MathText content={optText} />
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -553,9 +575,16 @@ function PlaySessionContent({ pin }: { pin: string }) {
                 {(currentQ.subQuestions ?? []).map((stmt) => {
                   const val = tfAnswers[stmt.id];
                   return (
-                    <div key={stmt.id} className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-950 border border-slate-800">
-                      <span className="font-bold text-sm text-slate-200 uppercase">Ý {stmt.id})</span>
-                      <div className="flex gap-2">
+                    <div key={stmt.id} className="flex flex-col gap-1.5 p-2.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <div className="flex items-start gap-2">
+                        <span className="font-bold text-xs text-amber-400 uppercase shrink-0 mt-0.5">Ý {stmt.id})</span>
+                        {stmt.text && (
+                          <span className="text-xs text-slate-200 leading-snug flex-1">
+                            <MathText content={stmt.text} />
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex gap-2 justify-end">
                         <button
                           type="button"
                           onClick={() => setTfAnswers({ ...tfAnswers, [stmt.id]: true })}
