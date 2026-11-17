@@ -41,6 +41,11 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   const [isSpeakingTts, setIsSpeakingTts] = useState(false);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
 
+  // Auto-save game results state
+  const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [autoSavedCount, setAutoSavedCount] = useState(0);
+  const autoSaveDoneRef = useRef(false);
+
   // Bonus points & export modal states
   const [showBonusModal, setShowBonusModal] = useState(false);
   const [availableClasses, setAvailableClasses] = useState<string[]>([]);
@@ -98,6 +103,29 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     stopVietnameseSpeech();
     setIsSpeakingTts(false);
   }, [room?.currentQuestionIndex, room?.state]);
+
+  // Auto-save results when game ends (runs once per session)
+  useEffect(() => {
+    if (room?.state !== "ended" || autoSaveDoneRef.current) return;
+    autoSaveDoneRef.current = true;
+    setAutoSaveStatus("saving");
+    fetch(`/api/games/rooms/${pin}/save-results`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ className: selectedClass || "Lớp game" }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success) {
+          setAutoSaveStatus("saved");
+          setAutoSavedCount(d.savedCount ?? 0);
+        } else {
+          setAutoSaveStatus("error");
+        }
+      })
+      .catch(() => setAutoSaveStatus("error"));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.state]);
 
   useEffect(() => {
     return () => {
@@ -216,6 +244,9 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
         }
       };
       es.onerror = () => {
+        // Close broken connection before switching to polling (memory leak fix)
+        es?.close();
+        es = null;
         startPolling();
       };
     } catch {
@@ -1006,6 +1037,20 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           🎉 TỔNG KẾT TRẬN ĐẤU 🎉
         </h1>
         <p className="text-xs text-slate-400">{room.examTitle}</p>
+
+        {/* Auto-save status banner */}
+        <div className={`inline-flex items-center gap-2 mt-2 px-4 py-1.5 rounded-full text-xs font-bold border transition-all ${
+          autoSaveStatus === "saving" ? "bg-amber-950/80 border-amber-600 text-amber-300 animate-pulse"
+          : autoSaveStatus === "saved" ? "bg-emerald-950/80 border-emerald-600 text-emerald-300"
+          : autoSaveStatus === "error" ? "bg-rose-950/80 border-rose-700 text-rose-300"
+          : "bg-slate-900/80 border-slate-700 text-slate-400"
+        }`}>
+          {autoSaveStatus === "saving" && <><Sparkles className="w-3 h-3 animate-spin" /> Đang tự động lưu kết quả vào sổ điểm...</>}
+          {autoSaveStatus === "saved" && <><CheckCircle2 className="w-3 h-3" /> Đã tự động lưu {autoSavedCount} kết quả vào sổ điểm!</>}
+          {autoSaveStatus === "error" && <>⚠️ Chưa lưu được — dùng nút &quot;Cộng điểm&quot; bên dưới</>}
+          {autoSaveStatus === "idle" && <>⏳ Đang xử lý kết quả...</>}
+        </div>
+
         {room.mode === "arena" && (
           <p className="text-sm font-bold text-emerald-400 pt-1">
             {room.winner === "class" ? "🏆 CẢ LỚP ĐÃ ĐÁNH BẠI ĐƯỢC BOSS RỒNG!" : "💀 BOSS RỒNG ĐÃ CHIẾN THẮNG!"}
