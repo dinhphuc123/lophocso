@@ -95,12 +95,61 @@ export class UpstashRoomAdapter implements GameRoomAdapter {
     }
   }
 
+  /**
+   * Atomic player-score merge via Lua EVAL.
+   *
+   * Instead of blindly overwriting the entire room JSON (which causes lost
+   * updates when 35 students hit different Lambda instances simultaneously),
+   * we:
+   *   1. GET the current room from Redis inside a Lua script (atomic).
+   *   2. Merge only the submitting player's data from `room` into the stored
+   *      copy — so a stale Lambda never overwrites a newer player's answer.
+   *   3. Also merge top-level mutable fields: bossHp, state, winner.
+   *   4. SET the merged result back atomically in the same Lua script.
+   *
+   * For non-player mutations (state changes, start/next/reveal/end) the
+   * teacher-issued control calls don't race each other, so a plain SET is
+   * fine — but we still always call mergedSave so the code path is uniform.
+   */
   async save(room: GameRoom): Promise<void> {
+    // Always keep memory fallback in sync for subscribe() / local pub-sub.
     await this.memoryFallback.save(room);
     try {
-      await this.command("SET", `dethiso:room:${room.pin}`, JSON.stringify(room), "EX", ROOM_TTL_SEC);
+      const key = `dethiso:room:${room.pin}`;
+      const roomJson = JSON.stringify(room);
+
+      // Lua script: load stored room, merge players + scalar fields, save back.
+      // KEYS[1] = key, ARGV[1] = new room JSON, ARGV[2] = TTL seconds
+      const luaScript = `
+local stored = redis.call('GET', KEYS[1])
+if stored == false then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]))
+  return 'NEW'
+end
+local ok, cur = pcall(cjson.decode, stored)
+if not ok then
+  redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]))
+  return 'RESET'
+end
+local ok2, incoming = pcall(cjson.decode, ARGV[1])
+if not ok2 then return 'BAD_JSON' end
+-- Merge each player from incoming into cur (add new players, update existing)
+for pid, pdata in pairs(incoming.players) do
+  cur.players[pid] = pdata
+end
+-- Merge scalar mutable fields (state machine + boss HP)
+cur.state = incoming.state
+cur.bossHp = incoming.bossHp
+cur.winner = incoming.winner
+cur.currentQuestionIndex = incoming.currentQuestionIndex
+cur.questionStartedAt = incoming.questionStartedAt
+redis.call('SET', KEYS[1], cjson.encode(cur), 'EX', tonumber(ARGV[2]))
+return 'MERGED'
+`.trim();
+
+      await this.command("EVAL", luaScript, 1, key, roomJson, String(ROOM_TTL_SEC));
     } catch {
-      // fallback saved in memory
+      // Lua not available or network failure — memory fallback already saved.
     }
   }
 

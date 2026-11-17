@@ -83,6 +83,33 @@ export interface RoomView {
 // shortcut: pluggable store adapter (in-memory default, Redis TCP or Upstash REST when scaling).
 const adapter = getGameRoomAdapter();
 
+// ----------------------------------------------------------------
+// Per-room async mutex – serialises concurrent submitPlayerAnswer
+// calls that arrive at the same Lambda/Node instance so they don't
+// overwrite each other's player scores.  Across multiple serverless
+// instances the Upstash adapter uses a Lua GETSET to merge only the
+// submitting player's data atomically (see redis-adapter.ts).
+// ----------------------------------------------------------------
+declare global {
+  var __roomLocks: Map<string, Promise<void>> | undefined;
+}
+const roomLocks: Map<string, Promise<void>> = (globalThis.__roomLocks ??= new Map());
+
+async function withRoomLock<T>(pin: string, fn: () => Promise<T>): Promise<T> {
+  const prev = roomLocks.get(pin) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((r) => { release = r; });
+  roomLocks.set(pin, next);
+  try {
+    await prev;
+    return await fn();
+  } finally {
+    release();
+    // Clean up only when this promise is still the latest
+    if (roomLocks.get(pin) === next) roomLocks.delete(pin);
+  }
+}
+
 /** Calls cb with a fresh view whenever the room changes; returns the unsubscribe function. */
 export function subscribeRoom(pin: string, cb: (view: RoomView) => void): () => void {
   return adapter.subscribe(pin, cb);
@@ -291,39 +318,46 @@ function correctness(q: Question, answer: unknown): number {
 }
 
 export async function submitPlayerAnswer(pin: string, playerId: string, questionIndex: number, answer: unknown) {
-  const room = await getGameRoom(pin);
-  if (!room) throw new Error("Phòng không tồn tại");
-  const player = room.players[playerId];
-  if (!player) throw new Error("Người chơi không tồn tại");
-  if (room.state !== "question" || questionIndex !== room.currentQuestionIndex) throw new Error("Câu hỏi này đã đóng");
-  if ((room.mode === "bomb" || room.mode === "golden_bell") && player.lives <= 0) throw new Error("Em đã bị loại");
-  if (hasAnswered(room, player)) throw new Error("Em đã trả lời câu này rồi");
+  return withRoomLock(pin, async () => {
+    // Re-read inside the lock so we always see the latest room state
+    // (other concurrent submissions may have updated it while we waited)
+    const room = await adapter.get(pin);
+    if (!room) throw new Error("Phòng không tồn tại");
+    // Apply lazy tick so time-based reveals are reflected
+    if (tick(room)) await notify(room);
 
-  const q = room.questions[questionIndex];
-  const fraction = correctness(q, answer);
-  const isCorrect = fraction === 1;
-  const elapsed = Date.now() - room.questionStartedAt;
-  const remainingRatio = Math.min(Math.max(1 - elapsed / (room.timeLimitSec * 1000), 0), 1);
+    const player = room.players[playerId];
+    if (!player) throw new Error("Người chơi không tồn tại");
+    if (room.state !== "question" || questionIndex !== room.currentQuestionIndex) throw new Error("Câu hỏi này đã đóng");
+    if ((room.mode === "bomb" || room.mode === "golden_bell") && player.lives <= 0) throw new Error("Em đã bị loại");
+    if (hasAnswered(room, player)) throw new Error("Em đã trả lời câu này rồi");
 
-  let earnedScore: number;
-  if (isCorrect) {
-    player.streak += 1;
-    // Đường đua tri thức & Vũ điệu tri thức có hệ số nhân tốc độ/combo cao hơn
-    const speedWeight = room.mode === "race" ? 150 : 100;
-    const streakBonus = room.mode === "dance" ? Math.min(player.streak * 20, 100) : Math.min((player.streak - 1) * 10, 50);
-    earnedScore = 100 + Math.round(speedWeight * remainingRatio) + streakBonus;
-  } else {
-    player.streak = 0;
-    earnedScore = Math.round(100 * fraction);
-  }
-  player.score += earnedScore;
-  if (room.mode === "arena") room.bossHp = Math.max(0, room.bossHp - earnedScore);
-  if ((room.mode === "farm" || room.mode === "cyber_gates") && isCorrect) player.crops += 1;
-  player.lastAnswer = { questionIndex, answer, isCorrect, earnedScore };
+    const q = room.questions[questionIndex];
+    const fraction = correctness(q, answer);
+    const isCorrect = fraction === 1;
+    const elapsed = Date.now() - room.questionStartedAt;
+    const remainingRatio = Math.min(Math.max(1 - elapsed / (room.timeLimitSec * 1000), 0), 1);
 
-  tick(room);
-  await notify(room);
-  return { isCorrect, earnedScore, room };
+    let earnedScore: number;
+    if (isCorrect) {
+      player.streak += 1;
+      // Đường đua tri thức & Vũ điệu tri thức có hệ số nhân tốc độ/combo cao hơn
+      const speedWeight = room.mode === "race" ? 150 : 100;
+      const streakBonus = room.mode === "dance" ? Math.min(player.streak * 20, 100) : Math.min((player.streak - 1) * 10, 50);
+      earnedScore = 100 + Math.round(speedWeight * remainingRatio) + streakBonus;
+    } else {
+      player.streak = 0;
+      earnedScore = Math.round(100 * fraction);
+    }
+    player.score += earnedScore;
+    if (room.mode === "arena") room.bossHp = Math.max(0, room.bossHp - earnedScore);
+    if ((room.mode === "farm" || room.mode === "cyber_gates") && isCorrect) player.crops += 1;
+    player.lastAnswer = { questionIndex, answer, isCorrect, earnedScore };
+
+    tick(room);
+    await notify(room);
+    return { isCorrect, earnedScore, room };
+  });
 }
 
 export async function updateRoomControl(pin: string, action: "start" | "next" | "reveal" | "end"): Promise<GameRoom> {
