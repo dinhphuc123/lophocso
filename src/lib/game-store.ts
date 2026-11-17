@@ -276,33 +276,35 @@ export async function joinGameRoom(
   avatar?: string, 
   existingId?: string
 ): Promise<{ player: GamePlayer; room: GameRoom }> {
-  const room = await getGameRoom(pin);
-  if (!room || room.state === "ended") throw new Error("Phòng thi không tồn tại hoặc đã kết thúc");
+  return withRoomLock(pin, async () => {
+    const room = await adapter.get(pin);
+    if (!room || room.state === "ended") throw new Error("Phòng thi không tồn tại hoặc đã kết thúc");
 
-  // a refresh / reconnect keeps the same player instead of creating a duplicate
-  if (existingId && room.players[existingId]) {
-    if (avatar && !room.players[existingId].avatar) room.players[existingId].avatar = avatar;
-    return { player: room.players[existingId], room };
-  }
+    // a refresh / reconnect keeps the same player instead of creating a duplicate
+    if (existingId && room.players[existingId]) {
+      if (avatar && !room.players[existingId].avatar) room.players[existingId].avatar = avatar;
+      return { player: room.players[existingId], room };
+    }
 
-  if (Object.keys(room.players).length >= MAX_PLAYERS) throw new Error("Phòng đã đầy");
-  const base = playerName.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 30) || `Học sinh ${Object.keys(room.players).length + 1}`;
-  const taken = new Set(Object.values(room.players).map((p) => p.name));
-  let name = base;
-  for (let i = 2; taken.has(name); i++) name = `${base} (${i})`;
+    if (Object.keys(room.players).length >= MAX_PLAYERS) throw new Error("Phòng đã đầy");
+    const base = playerName.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 30) || `Học sinh ${Object.keys(room.players).length + 1}`;
+    const taken = new Set(Object.values(room.players).map((p) => p.name));
+    let name = base;
+    for (let i = 2; taken.has(name); i++) name = `${base} (${i})`;
 
-  const player: GamePlayer = {
-    id: `p_${Math.random().toString(36).slice(2, 10)}`,
-    name,
-    avatar: avatar || "fox",
-    score: 0,
-    streak: 0,
-    lives: BOMB_LIVES,
-    crops: 0,
-  };
-  room.players[player.id] = player;
-  await notify(room);
-  return { player, room };
+    const player: GamePlayer = {
+      id: `p_${Math.random().toString(36).slice(2, 10)}`,
+      name,
+      avatar: avatar || "fox",
+      score: 0,
+      streak: 0,
+      lives: BOMB_LIVES,
+      crops: 0,
+    };
+    room.players[player.id] = player;
+    await notify(room);
+    return { player, room };
+  });
 }
 
 /** Fraction of the question answered correctly: 1 = fully right. True/false gives partial credit per statement. */

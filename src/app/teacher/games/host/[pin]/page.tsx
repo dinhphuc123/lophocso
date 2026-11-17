@@ -114,7 +114,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
   const downloadMatchExcel = () => {
     if (!room) return;
-    const sorted = Object.values(room.players || {}).sort((a, b) => b.score - a.score);
+    const sorted = [...(room.players || [])].sort((a, b) => b.score - a.score);
     const rows = [
       ["Hạng", "Tên học sinh", "Linh vật", "Điểm số", "Chuỗi đúng cao nhất", "Số mạng còn lại"],
       ...sorted.map((p, idx) => [
@@ -140,7 +140,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     if (!room || !selectedClass) return;
     setIsSavingBonus(true);
     try {
-      const sorted = Object.values(room.players || {}).sort((a, b) => b.score - a.score);
+      const sorted = [...(room.players || [])].sort((a, b) => b.score - a.score);
       const payloadPlayers = sorted.map((p, idx) => {
         const rank = idx + 1;
         let bonus = otherBonus;

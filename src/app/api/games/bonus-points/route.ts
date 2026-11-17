@@ -20,6 +20,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "Dữ liệu cộng điểm không hợp lệ" }, { status: 400 });
     }
 
+    // Lọc học sinh đủ điều kiện nhận điểm cộng trước khi tạo đề thi
+    const eligiblePlayers = players.filter(p => p.bonusScore > 0);
+    if (eligiblePlayers.length === 0) {
+      return NextResponse.json({ success: true, examId: null, message: "Không có học sinh đủ điều kiện nhận điểm cộng" });
+    }
+
     const examId = `game-bonus-${Date.now().toString(36)}`;
     const bonusExam: Exam = {
       id: examId,
@@ -57,8 +63,7 @@ export async function POST(req: Request) {
 
     // Create submissions for each awarded player
     const nowIso = new Date().toISOString();
-    for (const p of players) {
-      if (p.bonusScore <= 0) continue;
+    for (const p of eligiblePlayers) {
       const sub: StudentSubmission = {
         id: `sub-bonus-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         examId: bonusExam.id,

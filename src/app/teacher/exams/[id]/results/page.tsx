@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, useCallback, use } from "react";
 import Link from "next/link";
 import { ArrowLeft, Copy, Users, ChevronRight, AlertCircle, Download, Check, RotateCcw, Activity, Clock, BarChart3, Presentation } from "lucide-react";
 import { Exam, StudentSubmission, Attempt } from "@/lib/types";
@@ -24,7 +24,7 @@ export default function ExamResultsPage({ params }: { params: Promise<{ id: stri
   const [manualGrades, setManualGrades] = useState<Record<string, { points: number; feedback: string }>>({});
   const [isSavingGrade, setIsSavingGrade] = useState(false);
 
-  const fetchData = () => {
+  const fetchData = useCallback(() => {
     fetch(`/api/exams/${examId}/submissions`)
       .then((res) => res.json())
       .then((data) => {
@@ -35,14 +35,14 @@ export default function ExamResultsPage({ params }: { params: Promise<{ id: stri
         }
       })
       .finally(() => setLoading(false));
-  };
+  }, [examId]);
 
   useEffect(() => {
     fetchData();
     if (!autoRefresh) return;
     const interval = setInterval(fetchData, 5000);
     return () => clearInterval(interval);
-  }, [examId, autoRefresh]);
+  }, [examId, autoRefresh, fetchData]);
 
   const copyLink = () => {
     const url = `${window.location.origin}/exam/${examId}`;

@@ -105,7 +105,12 @@ function PlaySessionContent({ pin }: { pin: string }) {
           syncRoom(view);
         } catch {}
       };
-      es.onerror = () => startPolling();
+      es.onerror = () => {
+        // Close broken connection before switching to polling to avoid memory leak
+        es?.close();
+        es = null;
+        startPolling();
+      };
     } catch {
       startPolling();
     }
@@ -545,15 +550,15 @@ function PlaySessionContent({ pin }: { pin: string }) {
                 Chọn Đúng / Sai cho từng ý:
               </div>
               <div className="space-y-2.5">
-                {(["a", "b", "c", "d"] as const).map((stmtId) => {
-                  const val = tfAnswers[stmtId];
+                {(currentQ.subQuestions ?? []).map((stmt) => {
+                  const val = tfAnswers[stmt.id];
                   return (
-                    <div key={stmtId} className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-950 border border-slate-800">
-                      <span className="font-bold text-sm text-slate-200 uppercase">Ý {stmtId})</span>
+                    <div key={stmt.id} className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-950 border border-slate-800">
+                      <span className="font-bold text-sm text-slate-200 uppercase">Ý {stmt.id})</span>
                       <div className="flex gap-2">
                         <button
                           type="button"
-                          onClick={() => setTfAnswers({ ...tfAnswers, [stmtId]: true })}
+                          onClick={() => setTfAnswers({ ...tfAnswers, [stmt.id]: true })}
                           className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
                             val === true ? "bg-emerald-500 text-white" : "bg-slate-800 text-slate-400"
                           }`}
@@ -562,7 +567,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setTfAnswers({ ...tfAnswers, [stmtId]: false })}
+                          onClick={() => setTfAnswers({ ...tfAnswers, [stmt.id]: false })}
                           className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
                             val === false ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-400"
                           }`}
@@ -576,7 +581,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
               </div>
               <button
                 type="button"
-                disabled={Object.keys(tfAnswers).length < 4}
+                disabled={Object.keys(tfAnswers).length < (currentQ.subQuestions?.length ?? 4)}
                 onClick={() => handleAnswer(tfAnswers)}
                 className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm uppercase tracking-wider disabled:opacity-50 cursor-pointer"
               >

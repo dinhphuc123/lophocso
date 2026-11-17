@@ -132,3 +132,29 @@ test("game-concurrent: duplicate answer from same player is rejected gracefully"
     `Unexpected rejection reasons: ${JSON.stringify(rejected)}`
   );
 });
+
+test("game-concurrent: 10 students joining simultaneously don't create duplicate IDs", async () => {
+  const exam = makeExam("exam-conc-join");
+  const room: GameRoom = createRoomFromExam(exam, "arena");
+  room.pin = "777037";
+  seedRoom(room);
+
+  // 10 students join concurrently
+  const results = await Promise.allSettled(
+    Array.from({ length: 10 }, (_, i) => joinGameRoom("777037", `Học sinh ${i + 1}`, "fox"))
+  );
+
+  // All joins must succeed
+  const errors = results.filter((r) => r.status === "rejected");
+  assert.deepEqual(errors, [], `Join errors: ${JSON.stringify(errors.map((e) => (e as PromiseRejectedResult).reason?.message))}`);
+
+  // 10 unique player IDs
+  const fulfilled = results.filter((r) => r.status === "fulfilled") as PromiseFulfilledResult<any>[];
+  const ids = new Set(fulfilled.map((r) => r.value.player.id));
+  assert.equal(ids.size, 10, `Expected 10 unique player IDs, got ${ids.size}`);
+
+  // All names unique (mutex prevents duplicate name suffix collisions)
+  const names = fulfilled.map((r) => r.value.player.name);
+  const uniqueNames = new Set(names);
+  assert.equal(uniqueNames.size, 10, `Duplicate names detected: ${JSON.stringify(names)}`);
+});
