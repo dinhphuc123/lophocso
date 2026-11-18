@@ -4,8 +4,8 @@ import { ARCADE_GAMES, ARCADE_CATEGORIES } from "../src/lib/arcade-catalog";
 import { CYBER_GATES_PACKS, getCyberGatesPresetExam, getCyberGateStageMeta } from "../src/lib/cyber-gates-presets";
 import { createGameRoom, joinGameRoom, submitPlayerAnswer, updateRoomControl } from "../src/lib/game-store";
 
-test("arcade: catalog includes all 15 educational games including 5 THPT math games", () => {
-  assert.equal(ARCADE_GAMES.length, 15);
+test("arcade: catalog includes all 14 educational games including 4 THPT math games", () => {
+  assert.equal(ARCADE_GAMES.length, 14);
   assert.ok(ARCADE_CATEGORIES.includes("Toán THPT"));
 
   const expectedIds = [
@@ -13,7 +13,6 @@ test("arcade: catalog includes all 15 educational games including 5 THPT math ga
     "vong-tron-luong-giac",
     "vecto-oxyz",
     "dao-ham-nguyen-ham",
-    "mat-vu-toan-hoc",
     "o-an-quan",
     "ghep-chu",
     "lat-the",
@@ -38,12 +37,11 @@ test("arcade: catalog includes all 15 educational games including 5 THPT math ga
 
   // Verify THPT specific games
   const thptGames = ARCADE_GAMES.filter((g) => g.category === "Toán THPT");
-  assert.equal(thptGames.length, 5);
+  assert.equal(thptGames.length, 4);
   assert.ok(thptGames.some((g) => g.id === "doan-do-thi" && g.gradeMin >= 10));
   assert.ok(thptGames.some((g) => g.id === "vong-tron-luong-giac" && g.gradeMin >= 10));
   assert.ok(thptGames.some((g) => g.id === "vecto-oxyz" && g.gradeMin >= 10));
   assert.ok(thptGames.some((g) => g.id === "dao-ham-nguyen-ham" && g.gradeMin >= 11));
-  assert.ok(thptGames.some((g) => g.id === "mat-vu-toan-hoc" && g.gradeMin >= 10));
 });
 
 test("cyber_gates: 3 preset THPT packs have 5 stages, clues, and work in multiplayer PIN mode", async () => {
@@ -75,3 +73,4 @@ test("cyber_gates: 3 preset THPT packs have 5 stages, clues, and work in multipl
   assert.equal(ansRes.isCorrect, true);
   assert.equal(ansRes.room.players[joined.player.id].crops, 1); // 1 Shield Piece unlocked
 });
+
