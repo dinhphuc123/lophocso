@@ -116,25 +116,6 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
     return () => clearInterval(timer);
   }, [cameraActive]);
 
-  // Simulated / Mock fast Card Detection for classroom demonstration
-  // In addition, teachers can tap quick-tag or use Camera Optical Flow
-  const triggerSimulatedClassScan = () => {
-    const letters: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
-    const detected: Record<number, "A" | "B" | "C" | "D"> = { ...scannedStudents };
-    
-    // Simulate detecting 8-15 cards per sweep
-    const count = 10 + Math.floor(Math.random() * 8);
-    for (let i = 1; i <= count; i++) {
-      const studentId = i;
-      const ans = letters[Math.floor(Math.random() * letters.length)];
-      detected[studentId] = ans;
-    }
-
-    setScannedStudents(detected);
-    setStatusMessage(`Đã quét nhận diện ${Object.keys(detected).length} thẻ học sinh trong phòng!`);
-    setTimeout(() => setStatusMessage(null), 3000);
-  };
-
   // Submit recognized student answers into the active game room
   const sendAnswersToSlide = async () => {
     if (!room || Object.keys(scannedStudents).length === 0) return;
@@ -264,15 +245,7 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
         </div>
 
         {/* Action Buttons */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={triggerSimulatedClassScan}
-            className="py-3 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow cursor-pointer transition"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Quét nhanh cả lớp</span>
-          </button>
-
+        <div className="grid grid-cols-1 gap-2">
           <button
             onClick={sendAnswersToSlide}
             disabled={isSubmitting || Object.keys(scannedStudents).length === 0}
