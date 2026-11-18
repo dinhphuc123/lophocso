@@ -133,14 +133,19 @@ if not ok then
 end
 local ok2, incoming = pcall(cjson.decode, ARGV[1])
 if not ok2 then return 'BAD_JSON' end
+-- Safely initialize players table
+if type(cur.players) ~= 'table' then cur.players = {} end
 -- Merge each player from incoming into cur (add new players, update existing)
-for pid, pdata in pairs(incoming.players) do
-  cur.players[pid] = pdata
+if type(incoming.players) == 'table' then
+  for pid, pdata in pairs(incoming.players) do
+    cur.players[pid] = pdata
+  end
 end
 -- Merge scalar mutable fields (state machine + boss HP)
 cur.state = incoming.state
-cur.bossHp = incoming.bossHp
-cur.winner = incoming.winner
+if incoming.bossHp ~= nil then cur.bossHp = incoming.bossHp end
+if incoming.maxBossHp ~= nil then cur.maxBossHp = incoming.maxBossHp end
+if incoming.winner ~= nil then cur.winner = incoming.winner end
 cur.currentQuestionIndex = incoming.currentQuestionIndex
 cur.questionStartedAt = incoming.questionStartedAt
 redis.call('SET', KEYS[1], cjson.encode(cur), 'EX', tonumber(ARGV[2]))
@@ -316,6 +321,12 @@ export function getGameRoomAdapter(): GameRoomAdapter {
   const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     return (globalThis.__gameRoomAdapter = new TcpRedisAdapter(redisUrl));
+  }
+
+  if (process.env.VERCEL) {
+    console.warn(
+      "[LopHocSo GameStore] Vercel serverless environment detected without UPSTASH_REDIS_REST_URL or REDIS_URL. Game rooms default to MemoryRoomAdapter which does not persist across separate serverless instances. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in Vercel project settings for multiplayer stability."
+    );
   }
 
   return (globalThis.__gameRoomAdapter = new MemoryRoomAdapter());

@@ -1,6 +1,7 @@
 import { getGameRoom, subscribeRoom, tickRoom, viewRoom } from "@/lib/game-store";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(
   _req: Request,

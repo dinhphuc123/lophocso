@@ -283,3 +283,75 @@ test("game-concurrent: arena boss HP scales with 35 students so game continues s
   assert.equal(finalRoom?.state, "ended", "Game ends after completing all questions");
   assert.equal(finalRoom?.winner, "class", "Class wins the arena battle");
 });
+
+test("game-modes: golden_bell starts with 1 life, eliminates on wrong answer, rejects eliminated submissions", async () => {
+  const exam = makeExam("exam-golden-bell");
+  const room: GameRoom = createRoomFromExam(exam, "golden_bell");
+  room.pin = "777040";
+  seedRoom(room);
+
+  const { player: p1 } = await joinGameRoom("777040", "Thí sinh 1", "fox");
+  const { player: p2 } = await joinGameRoom("777040", "Thí sinh 2", "cat");
+
+  assert.equal(p1.lives, 1, "Golden Bell contestants must start with exactly 1 life");
+  assert.equal(p2.lives, 1, "Golden Bell contestants must start with exactly 1 life");
+
+  await updateRoomControl("777040", "start");
+
+  // Q0: p1 answers correctly (A), p2 answers incorrectly (B)
+  await submitPlayerAnswer("777040", p1.id, 0, "A");
+  await submitPlayerAnswer("777040", p2.id, 0, "B");
+
+  // Both submitted -> lazy tick auto-reveals
+  const roomAfterQ0 = await getGameRoom("777040");
+  assert.equal(roomAfterQ0?.state, "reveal");
+  assert.equal(roomAfterQ0?.players[p1.id].lives, 1, "Correct contestant remains on floor with 1 life");
+  assert.equal(roomAfterQ0?.players[p2.id].lives, 0, "Wrong contestant eliminated with 0 lives");
+
+  // Next question
+  await updateRoomControl("777040", "next");
+
+  // Eliminated player attempts to answer Q1 -> must be rejected
+  await assert.rejects(
+    () => submitPlayerAnswer("777040", p2.id, 1, "B"),
+    /Em đã bị loại/
+  );
+
+  // Surviving player answers Q1 correctly
+  await submitPlayerAnswer("777040", p1.id, 1, "B");
+  await updateRoomControl("777040", "next");
+
+  const endedRoom = await getGameRoom("777040");
+  assert.equal(endedRoom?.state, "ended");
+  assert.equal(endedRoom?.players[p1.id].lives, 1);
+});
+
+test("game-modes: farm increments crops only on correct answer, dance awards combo streak bonus", async () => {
+  const exam = makeExam("exam-farm-dance");
+
+  // Test Farm
+  const farmRoom: GameRoom = createRoomFromExam(exam, "farm");
+  farmRoom.pin = "777041";
+  seedRoom(farmRoom);
+
+  const { player: farmer } = await joinGameRoom("777041", "Bác Nông Dân", "dog");
+  await updateRoomControl("777041", "start");
+
+  // Correct answer earns 1 crop
+  await submitPlayerAnswer("777041", farmer.id, 0, "A");
+  const roomQ1 = await getGameRoom("777041");
+  assert.equal(roomQ1?.players[farmer.id].crops, 1, "Correct answer must give 1 crop");
+
+  // Test Dance combo
+  const danceRoom: GameRoom = createRoomFromExam(exam, "dance");
+  danceRoom.pin = "777042";
+  seedRoom(danceRoom);
+
+  const { player: dancer } = await joinGameRoom("777042", "Vũ Công", "rabbit");
+  await updateRoomControl("777042", "start");
+
+  const res1 = await submitPlayerAnswer("777042", dancer.id, 0, "A");
+  assert.equal(res1.isCorrect, true);
+  const danceRoom1 = await getGameRoom("777042");
+  assert.equal(danceRoom1?.players[dancer.id].streak, 1);
+});

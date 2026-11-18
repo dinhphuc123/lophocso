@@ -298,7 +298,7 @@ export async function joinGameRoom(
       avatar: avatar || "fox",
       score: 0,
       streak: 0,
-      lives: BOMB_LIVES,
+      lives: room.mode === "golden_bell" ? 1 : BOMB_LIVES,
       crops: 0,
     };
     room.players[player.id] = player;
@@ -363,39 +363,41 @@ export async function submitPlayerAnswer(pin: string, playerId: string, question
 }
 
 export async function updateRoomControl(pin: string, action: "start" | "next" | "reveal" | "end"): Promise<GameRoom> {
-  const room = await getGameRoom(pin);
-  if (!room) throw new Error("Phòng không tồn tại");
-  const begin = (index: number) => {
-    room.currentQuestionIndex = index;
-    room.state = "question";
-    room.questionStartedAt = Date.now();
-  };
+  return withRoomLock(pin, async () => {
+    const room = await getGameRoom(pin);
+    if (!room) throw new Error("Phòng không tồn tại");
+    const begin = (index: number) => {
+      room.currentQuestionIndex = index;
+      room.state = "question";
+      room.questionStartedAt = Date.now();
+    };
 
-  if (action === "start") {
-    if (room.state !== "lobby") throw new Error("Trận đấu đã bắt đầu");
-    const count = Object.keys(room.players).length;
-    if (count === 0) throw new Error("Chưa có học sinh nào vào phòng");
-    // Scale boss HP according to the number of players in the classroom (each player deals ~150-200 dmg per question)
-    if (room.mode === "arena") {
-      room.maxBossHp = Math.max(500, count * room.questions.length * 200);
-      room.bossHp = room.maxBossHp;
+    if (action === "start") {
+      if (room.state !== "lobby") throw new Error("Trận đấu đã bắt đầu");
+      const count = Object.keys(room.players).length;
+      if (count === 0) throw new Error("Chưa có học sinh nào vào phòng");
+      // Scale boss HP according to the number of players in the classroom (each player deals ~150-200 dmg per question)
+      if (room.mode === "arena") {
+        room.maxBossHp = Math.max(500, count * room.questions.length * 200);
+        room.bossHp = room.maxBossHp;
+      }
+      begin(0);
+    } else if (action === "reveal") {
+      if (room.state === "reveal") return room;
+      if (room.state !== "question") throw new Error("Chưa có câu hỏi đang mở");
+      reveal(room);
+    } else if (action === "next") {
+      if (room.state !== "reveal") throw new Error("Hãy hiện đáp án trước khi sang câu tiếp");
+      const bossDown = room.mode === "arena" && room.bossHp <= 0;
+      const allOut = (room.mode === "bomb" || room.mode === "golden_bell") && activePlayers(room).length === 0;
+      if (!bossDown && !allOut && room.currentQuestionIndex + 1 < room.totalQuestions) begin(room.currentQuestionIndex + 1);
+      else room.state = "ended";
+    } else {
+      room.state = "ended";
     }
-    begin(0);
-  } else if (action === "reveal") {
-    if (room.state === "reveal") return room;
-    if (room.state !== "question") throw new Error("Chưa có câu hỏi đang mở");
-    reveal(room);
-  } else if (action === "next") {
-    if (room.state !== "reveal") throw new Error("Hãy hiện đáp án trước khi sang câu tiếp");
-    const bossDown = room.mode === "arena" && room.bossHp <= 0;
-    const allOut = (room.mode === "bomb" || room.mode === "golden_bell") && activePlayers(room).length === 0;
-    if (!bossDown && !allOut && room.currentQuestionIndex + 1 < room.totalQuestions) begin(room.currentQuestionIndex + 1);
-    else room.state = "ended";
-  } else {
-    room.state = "ended";
-  }
 
-  if (room.state === "ended" && room.mode === "arena") room.winner = room.bossHp <= 0 ? "class" : "boss";
-  await notify(room);
-  return room;
+    if (room.state === "ended" && room.mode === "arena") room.winner = room.bossHp <= 0 ? "class" : "boss";
+    await notify(room);
+    return room;
+  });
 }

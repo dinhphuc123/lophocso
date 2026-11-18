@@ -242,6 +242,19 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
       }, 1500);
     };
 
+    // Immediate fetch so view renders without waiting for SSE initial handshake
+    fetch(`/api/games/rooms/${pin}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.room) {
+          setRoom(d.room);
+          setLoading(false);
+        } else if (d.error) {
+          setError(d.error);
+        }
+      })
+      .catch(() => {});
+
     try {
       es = new EventSource(`/api/games/rooms/${pin}/events`);
       es.onmessage = (e) => {
@@ -963,6 +976,26 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                 <MathText content={room.explanation} />
               </div>
             )}
+
+            {/* Early Game-Over Alert Banner in Reveal */}
+            {isReveal && room.mode === "arena" && room.bossHp <= 0 && (
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-teal-900 to-emerald-950 border-2 border-emerald-400 text-emerald-200 text-sm font-black text-center animate-pulse flex items-center justify-center gap-2">
+                <Sparkles className="w-5 h-5 text-emerald-300" />
+                <span>CHIẾN CÔNG VANG DỘI: CẢ LỚP ĐÃ CHUNG SỨC HẠ GỤC HOÀN TOÀN BOSS THỬ THÁCH!</span>
+              </div>
+            )}
+
+            {isReveal && (room.mode === "bomb" || room.mode === "golden_bell") && playersList.filter((p) => (p.lives ?? 3) > 0).length === 0 && (
+              <div className="p-4 rounded-2xl bg-rose-950/90 border-2 border-rose-500 text-rose-200 text-sm font-black text-center flex items-center justify-center gap-2">
+                <span>💥 TẤT CẢ THÍ SINH ĐÃ BỊ LOẠI TRỰC TIẾP!</span>
+              </div>
+            )}
+
+            {isReveal && room.mode === "golden_bell" && playersList.filter((p) => (p.lives ?? 1) > 0).length === 1 && (
+              <div className="p-4 rounded-2xl bg-amber-950/90 border-2 border-amber-400 text-amber-200 text-sm font-black text-center flex items-center justify-center gap-2 animate-bounce">
+                <span>👑 QUÁN QUÂN DUY NHẤT TRỤ LẠI TRÊN SÀN: {playersList.find((p) => (p.lives ?? 1) > 0)?.name}!</span>
+              </div>
+            )}
           </div>
         ) : (
           <div className="my-auto text-center text-slate-500">Đang tải câu hỏi...</div>
@@ -1016,16 +1049,33 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                   <Trophy className="w-4 h-4" />
                   <span>Bảng xếp hạng Top 5</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => sendControl("next")}
-                  className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-md"
-                >
-                  <span>
-                    {room.currentQuestionIndex + 1 < room.totalQuestions ? "Câu tiếp theo" : "Xem tổng kết"}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                {(() => {
+                  const bossDefeated = room.mode === "arena" && room.bossHp <= 0;
+                  const allEliminated =
+                    (room.mode === "bomb" || room.mode === "golden_bell") &&
+                    playersList.filter((p) => (p.lives ?? 3) > 0).length === 0;
+                  const isLastQ = room.currentQuestionIndex + 1 >= room.totalQuestions;
+
+                  let nextLabel = "Câu tiếp theo";
+                  if (bossDefeated) nextLabel = "Boss đã gục! Xem chiến thắng";
+                  else if (allEliminated) nextLabel = "Cả lớp đã bị loại! Xem tổng kết";
+                  else if (isLastQ) nextLabel = "Xem tổng kết";
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => sendControl("next")}
+                      className={`px-6 py-2.5 rounded-xl text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shadow-md ${
+                        bossDefeated || allEliminated
+                          ? "bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400"
+                          : "bg-blue-600 hover:bg-blue-700"
+                      }`}
+                    >
+                      <span>{nextLabel}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  );
+                })()}
               </>
             )}
           </div>
