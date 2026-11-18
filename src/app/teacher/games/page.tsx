@@ -76,12 +76,12 @@ function GamesContent() {
       .then((d) => {
         if (d.success) {
           setExams(d.exams || []);
-          if (!selectedExamId && d.exams?.length > 0) {
-            setSelectedExamId(d.exams[0].id);
+          if (d.exams?.length > 0) {
+            setSelectedExamId((prev) => prev || d.exams[0].id);
           }
         }
       });
-  }, [selectedExamId]);
+  }, []);
 
   const handleCreateRoom = async () => {
     if (!selectedExamId) {

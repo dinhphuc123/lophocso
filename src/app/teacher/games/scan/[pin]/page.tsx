@@ -115,6 +115,18 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
     return () => clearInterval(timer);
   }, [cameraActive]);
 
+  // Clear scanned students whenever room advances to next question
+  const prevQIndex = useRef<number | null>(null);
+  useEffect(() => {
+    if (room && prevQIndex.current !== null && prevQIndex.current !== room.currentQuestionIndex) {
+      setScannedStudents({});
+      setStatusMessage(`Đã chuyển sang câu ${room.currentQuestionIndex + 1}. Đã làm mới danh sách quét.`);
+    }
+    if (room) {
+      prevQIndex.current = room.currentQuestionIndex;
+    }
+  }, [room?.currentQuestionIndex]);
+
   // Submit recognized student answers into the active game room
   const sendAnswersToSlide = async () => {
     if (!room || Object.keys(scannedStudents).length === 0) return;
@@ -123,34 +135,39 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
 
     try {
       const entries = Object.entries(scannedStudents);
-      for (const [idStr, ans] of entries) {
-        const studentId = Number(idStr);
-        const playerName = `HS ${studentId.toString().padStart(2, "0")}`;
-        const playerId = `card_p_${studentId}`;
+      const qIdx = room.currentQuestionIndex;
 
-        // 1. Join student into room if not already in
-        await fetch(`/api/games/rooms/${pin}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "join",
-            playerId,
-            playerName,
-          }),
-        });
+      // Parallelize joins and submissions for instant sync (avoid 70x sequential fetch delays)
+      await Promise.all(
+        entries.map(async ([idStr, ans]) => {
+          const studentId = Number(idStr);
+          const playerName = `HS ${studentId.toString().padStart(2, "0")}`;
+          const playerId = `card_p_${studentId}`;
 
-        // 2. Submit answer
-        await fetch(`/api/games/rooms/${pin}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "answer",
-            playerId,
-            questionIndex: room.currentQuestionIndex,
-            answer: ans,
-          }),
-        });
-      }
+          // 1. Join student into room if not already in
+          await fetch(`/api/games/rooms/${pin}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "join",
+              playerId,
+              playerName,
+            }),
+          });
+
+          // 2. Submit answer
+          await fetch(`/api/games/rooms/${pin}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "answer",
+              playerId,
+              questionIndex: qIdx,
+              answer: ans,
+            }),
+          });
+        })
+      );
 
       setStatusMessage("✅ Kết quả đã hiện lên màn hình Slide thành công!");
       await fetchRoom();
@@ -288,12 +305,12 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
                 <span
                   className={`w-6 h-6 rounded-lg font-bold flex items-center justify-center text-white ${
                     ans === "A"
-                      ? "bg-blue-600"
+                      ? "bg-red-600"
                       : ans === "B"
-                      ? "bg-emerald-600"
+                      ? "bg-blue-600"
                       : ans === "C"
                       ? "bg-amber-600"
-                      : "bg-red-600"
+                      : "bg-emerald-600"
                   }`}
                 >
                   {ans}

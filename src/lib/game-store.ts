@@ -30,6 +30,7 @@ export interface GamePlayer {
   streak: number;
   lives: number;
   crops: number;
+  correctCount: number;
   lastAnswer?: { questionIndex: number; answer?: unknown; isCorrect: boolean; earnedScore: number };
 }
 
@@ -51,7 +52,7 @@ export interface GameRoom {
   createdAt: number;
 }
 
-export interface PlayerView extends Pick<GamePlayer, "id" | "name" | "avatar" | "score" | "streak" | "lives" | "crops"> {
+export interface PlayerView extends Pick<GamePlayer, "id" | "name" | "avatar" | "score" | "streak" | "lives" | "crops" | "correctCount"> {
   answered: boolean;
   lastCorrect?: boolean;
   lastEarned?: number;
@@ -218,6 +219,7 @@ export function viewRoom(room: GameRoom): RoomView {
       streak: p.streak,
       lives: p.lives,
       crops: p.crops,
+      correctCount: p.correctCount ?? 0,
       answered: hasAnswered(room, p),
       lastCorrect: hasAnswered(room, p) ? p.lastAnswer?.isCorrect : undefined,
       lastEarned: hasAnswered(room, p) ? p.lastAnswer?.earnedScore : undefined,
@@ -300,6 +302,7 @@ export async function joinGameRoom(
       streak: 0,
       lives: room.mode === "golden_bell" ? 1 : BOMB_LIVES,
       crops: 0,
+      correctCount: 0,
     };
     room.players[player.id] = player;
     await notify(room);
@@ -343,6 +346,7 @@ export async function submitPlayerAnswer(pin: string, playerId: string, question
     let earnedScore: number;
     if (isCorrect) {
       player.streak += 1;
+      player.correctCount = (player.correctCount ?? 0) + 1;
       // Đường đua tri thức & Vũ điệu tri thức có hệ số nhân tốc độ/combo cao hơn
       const speedWeight = room.mode === "race" ? 150 : 100;
       const streakBonus = room.mode === "dance" ? Math.min(player.streak * 20, 100) : Math.min((player.streak - 1) * 10, 50);

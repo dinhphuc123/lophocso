@@ -100,7 +100,10 @@ function PlaySessionContent({ pin }: { pin: string }) {
     const syncRoom = (view: RoomView) => {
       setRoom(view);
       const me = view.players?.find((p) => p.id === player.id);
-      if (me) setPlayer(me);
+      if (me) {
+        setPlayer(me);
+        if (me.answered) setHasSubmittedThisQ(true);
+      }
     };
 
     const startPolling = () => {
@@ -146,12 +149,12 @@ function PlaySessionContent({ pin }: { pin: string }) {
     if (currentIdx !== prevIdx) {
       setPrevIdx(currentIdx);
       setSelectedAnswer(null);
-      setHasSubmittedThisQ(false);
+      setHasSubmittedThisQ(player?.answered ?? false);
       setShortAnswerInput("");
       setTfAnswers({});
       setStudentClueOpen(false);
     }
-  }, [currentIdx, prevIdx]);
+  }, [currentIdx, prevIdx, player?.answered]);
 
   // Audio, haptic & confetti transitions for student
   const prevRoomState = useRef<string | null>(null);
@@ -222,10 +225,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
         setRoom(data.room);
         const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
         if (me) setPlayer(me);
-      } else if (data.error) {
-        alert(data.error);
+      } else {
+        // Unlock button if submission failed so student can retry
+        setHasSubmittedThisQ(false);
+        if (data.error) alert(data.error);
       }
     } catch (e) {
+      setHasSubmittedThisQ(false);
       console.error(e);
     }
   };
@@ -707,6 +713,12 @@ function PlaySessionContent({ pin }: { pin: string }) {
                 autoFocus
                 value={shortAnswerInput}
                 onChange={(e) => setShortAnswerInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && shortAnswerInput.trim()) {
+                    e.preventDefault();
+                    handleAnswer(shortAnswerInput.trim());
+                  }
+                }}
                 placeholder="VD: 4.9 hoặc 43"
                 className="w-full px-4 py-3.5 rounded-2xl bg-slate-950 border-2 border-slate-700 text-center font-bold text-xl text-white focus:outline-none focus:border-amber-400"
               />

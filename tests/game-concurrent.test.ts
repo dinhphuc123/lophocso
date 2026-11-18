@@ -355,3 +355,30 @@ test("game-modes: farm increments crops only on correct answer, dance awards com
   const danceRoom1 = await getGameRoom("777042");
   assert.equal(danceRoom1?.players[dancer.id].streak, 1);
 });
+
+test("game-modes: correctCount accurately tracks total correct answers across questions", async () => {
+  const exam = makeExam("exam-correct-count");
+  const room: GameRoom = createRoomFromExam(exam, "race");
+  room.pin = "777043";
+  seedRoom(room);
+
+  const { player } = await joinGameRoom("777043", "Chiến Binh", "fox");
+  assert.equal(player.correctCount, 0);
+
+  await updateRoomControl("777043", "start");
+
+  // Q0: correct (A)
+  await submitPlayerAnswer("777043", player.id, 0, "A");
+  const r1 = await getGameRoom("777043");
+  assert.equal(r1?.players[player.id].correctCount, 1);
+
+  // Q1: wrong (A, correct is B)
+  await updateRoomControl("777043", "next");
+  await submitPlayerAnswer("777043", player.id, 1, "A");
+  const r2 = await getGameRoom("777043");
+  assert.equal(r2?.players[player.id].correctCount, 1, "correctCount must stay 1 after wrong answer on Q1");
+
+  const view = viewRoom(r2!);
+  const pView = view.players.find((p) => p.id === player.id);
+  assert.equal(pView?.correctCount, 1);
+});

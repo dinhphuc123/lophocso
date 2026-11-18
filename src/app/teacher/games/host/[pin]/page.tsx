@@ -154,12 +154,13 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     if (!room) return;
     const sorted = [...(room.players || [])].sort((a, b) => b.score - a.score);
     const rows = [
-      ["Hạng", "Tên học sinh", "Linh vật", "Điểm số", "Chuỗi đúng cao nhất", "Số mạng còn lại"],
+      ["Hạng", "Tên học sinh", "Linh vật", "Điểm số", "Số câu đúng", "Chuỗi đúng cao nhất", "Số mạng còn lại"],
       ...sorted.map((p, idx) => [
         idx + 1,
         p.name,
         getAvatarInfo(p.avatar).name,
         p.score,
+        p.correctCount ?? 0,
         p.streak,
         p.lives ?? 3,
       ]),

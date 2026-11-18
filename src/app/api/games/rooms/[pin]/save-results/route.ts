@@ -97,7 +97,7 @@ export async function POST(
         studentClass: className,
         score: score10,
         totalScore: 10,
-        correctCount: player.lastAnswer?.isCorrect ? 1 : 0,
+        correctCount: player.correctCount ?? (player.lastAnswer?.isCorrect ? 1 : 0),
         totalQuestions: room.totalQuestions,
         answers: { gameScore: player.score, maxGameScore: maxScore, mode: room.mode },
         details: [],
