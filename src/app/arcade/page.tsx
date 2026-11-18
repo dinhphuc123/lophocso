@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Sparkles, Clock, BookOpen, Play, Gamepad2, Brain, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Clock, Play, Gamepad2 } from "lucide-react";
 import { ARCADE_GAMES, ARCADE_CATEGORIES } from "@/lib/arcade-catalog";
 
 export default function StudentArcadePage() {

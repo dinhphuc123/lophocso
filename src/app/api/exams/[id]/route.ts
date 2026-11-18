@@ -63,7 +63,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const body = await req.json();
     const { targetClass, durationMinutes, deadline, status, title, subject, questions } = body;
 
-    let exam = await getExamWithFallback(id);
+    const exam = await getExamWithFallback(id);
     const supabase = getSupabase();
 
     if (!exam) {

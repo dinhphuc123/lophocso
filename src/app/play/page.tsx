@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Gamepad2, ArrowRight, Sparkles, QrCode, ArrowLeft, Flame } from "lucide-react";
 import { GAME_AVATARS, getAvatarInfo } from "@/lib/avatars";
@@ -12,18 +12,11 @@ function PlayIndexForm() {
 
   // Step 1: Nhập PIN | Step 2: Nhập Tên & Avatar
   const [step, setStep] = useState<1 | 2>(urlPin ? 2 : 1);
-  const [pin, setPin] = useState(urlPin);
+  const [pin, setPin] = useState(urlPin.trim());
   const [name, setName] = useState("");
   const [selectedAvatar, setSelectedAvatar] = useState("fox");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (urlPin) {
-      setPin(urlPin.trim());
-      setStep(2);
-    }
-  }, [urlPin]);
 
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -11,8 +11,7 @@ import {
   Zap, 
   AlertCircle,
   Eye,
-  Sliders,
-  Sparkles
+  Sliders
 } from "lucide-react";
 import { RoomView } from "@/lib/game-store";
 import { decodeRgbaPatchTo6x6, matchCardMatrix } from "@/lib/card-scanner";

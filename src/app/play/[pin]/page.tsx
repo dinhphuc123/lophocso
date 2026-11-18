@@ -17,7 +17,7 @@ import {
 import { RoomView, PlayerView } from "@/lib/game-store";
 import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
 import { CyberShieldTray } from "@/components/games/CyberGatesView";
-import { playSfx, launchConfetti, triggerHaptic, setSoundMuted, getSoundMuted } from "@/lib/effects";
+import { playSfx, launchConfetti, triggerHaptic, setSoundMuted } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";

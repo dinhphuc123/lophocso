@@ -31,7 +31,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const cls = typeof studentClass === "string" ? studentClass.trim().slice(0, 20) : "";
 
     // Check if student already submitted on local disk or Supabase
-    let attempt = getAttempt(id, name, cls);
+    const attempt = getAttempt(id, name, cls);
     if (attempt?.submitted) {
       return NextResponse.json({ success: false, error: "Em đã nộp bài này rồi" }, { status: 409 });
     }

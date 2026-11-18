@@ -3,7 +3,7 @@
 import { use, useState } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Volume2, VolumeX, Maximize2, Minimize2, Sparkles, BookOpen } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Maximize2, Minimize2 } from "lucide-react";
 import { ARCADE_GAMES } from "@/lib/arcade-catalog";
 import Games2D from "@/components/games/hat-mam/Games2D";
 

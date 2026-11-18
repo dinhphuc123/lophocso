@@ -110,7 +110,7 @@ export default function TeacherClassesPage() {
   // Persist & hydrate helper for localStorage resilience
   const hydrateClassData = (rawClasses: ClassRoom[]): ClassRoom[] => {
     return rawClasses.map((cls) => {
-      let hydrated = { ...cls };
+      const hydrated = { ...cls };
       try {
         // Hydrate students
         if (!hydrated.students || hydrated.students.length === 0) {
