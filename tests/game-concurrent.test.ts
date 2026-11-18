@@ -12,7 +12,10 @@ import {
   joinGameRoom,
   submitPlayerAnswer,
   updateRoomControl,
+  getGameRoom,
+  viewRoom,
   GameRoom,
+  GamePlayer,
 } from "../src/lib/game-store";
 import { Exam } from "../src/lib/types";
 
@@ -157,4 +160,126 @@ test("game-concurrent: 10 students joining simultaneously don't create duplicate
   const names = fulfilled.map((r) => r.value.player.name);
   const uniqueNames = new Set(names);
   assert.equal(uniqueNames.size, 10, `Duplicate names detected: ${JSON.stringify(names)}`);
+});
+
+test("game-concurrent: 35 students all selecting the EXACT SAME answer simultaneously without crashing and each answer is preserved", async () => {
+  const exam = makeExam("exam-conc-same-answer");
+  const room: GameRoom = createRoomFromExam(exam, "race");
+  room.pin = "777038";
+  seedRoom(room);
+
+  const NUM_STUDENTS = 35;
+  const playerIds: string[] = [];
+  for (let i = 0; i < NUM_STUDENTS; i++) {
+    const { player } = await joinGameRoom("777038", `Học sinh ${i + 1}`, "fox");
+    playerIds.push(player.id);
+  }
+
+  // Question 0 starts (correctAnswer is "A")
+  await updateRoomControl("777038", "start");
+
+  // All 35 students submit "A" at the EXACT same millisecond
+  const round1Results = await Promise.allSettled(
+    playerIds.map((id) => submitPlayerAnswer("777038", id, 0, "A"))
+  );
+
+  // 1. Verify 0 errors, 0 crashes
+  const rejections1 = round1Results.filter((r) => r.status === "rejected");
+  assert.equal(rejections1.length, 0, `Expected 0 crashes/rejections, got ${rejections1.length}`);
+
+  // 2. Reveal answer on host
+  await updateRoomControl("777038", "reveal");
+
+  // 3. Check room state and individual player answers
+  const updatedRoom = await getGameRoom("777038");
+  assert.ok(updatedRoom, "Room must exist");
+
+  // Every single student's answer must be recorded individually as "A"
+  for (const pid of playerIds) {
+    const playerObj: GamePlayer | undefined = updatedRoom!.players[pid];
+    assert.ok(playerObj, `Player ${pid} must exist in room`);
+    assert.ok(playerObj.lastAnswer, `Player ${pid} must have lastAnswer recorded`);
+    assert.equal(playerObj.lastAnswer.answer, "A", `Player ${pid} answer must be "A"`);
+    assert.equal(playerObj.lastAnswer.isCorrect, true, `Player ${pid} must be marked correct`);
+    assert.ok(playerObj.score > 0, `Player ${pid} score must be greater than 0`);
+  }
+
+  // 4. Verify option distribution count has exactly 35 for "A" and 0 for B, C, D
+  const view1 = viewRoom(updatedRoom);
+  assert.ok(view1, "Room view must exist");
+  assert.equal(view1.optionCounts?.A, 35, `Option A must have 35 votes, got ${view1.optionCounts?.A}`);
+  assert.equal(view1.optionCounts?.B, 0, "Option B must have 0 votes");
+  assert.equal(view1.optionCounts?.C, 0, "Option C must have 0 votes");
+  assert.equal(view1.optionCounts?.D, 0, "Option D must have 0 votes");
+
+  // 5. Question 1 (Next Question: correctAnswer is "B")
+  await updateRoomControl("777038", "next");
+
+  // All 35 students now pick the SAME WRONG answer ("C") simultaneously
+  const round2Results = await Promise.allSettled(
+    playerIds.map((id) => submitPlayerAnswer("777038", id, 1, "C"))
+  );
+
+  const rejections2 = round2Results.filter((r) => r.status === "rejected");
+  assert.equal(rejections2.length, 0, `Expected 0 crashes on round 2, got ${rejections2.length}`);
+
+  await updateRoomControl("777038", "reveal");
+  const roomAfterRound2 = await getGameRoom("777038");
+  assert.ok(roomAfterRound2, "Room after round 2 must exist");
+
+  const view2 = viewRoom(roomAfterRound2);
+  assert.ok(view2, "Room view 2 must exist");
+  assert.equal(view2.optionCounts?.C, 35, `Option C must have 35 votes, got ${view2.optionCounts?.C}`);
+  assert.equal(view2.optionCounts?.A, 0, "Option A must have 0 votes");
+  assert.equal(view2.optionCounts?.B, 0, "Option B must have 0 votes");
+  assert.equal(view2.optionCounts?.D, 0, "Option D must have 0 votes");
+
+  for (const pid of playerIds) {
+    const playerObj: GamePlayer | undefined = roomAfterRound2!.players[pid];
+    assert.equal(playerObj?.lastAnswer?.answer, "C", `Player ${pid} answer must be recorded as "C"`);
+    assert.equal(playerObj?.lastAnswer?.isCorrect, false, `Player ${pid} must be marked incorrect`);
+    assert.equal(playerObj?.streak, 0, `Player ${pid} streak must reset to 0`);
+  }
+});
+
+test("game-concurrent: arena boss HP scales with 35 students so game continues smoothly across questions", async () => {
+  const exam = makeExam("exam-conc-arena-35");
+  const room: GameRoom = createRoomFromExam(exam, "arena");
+  room.pin = "777039";
+  seedRoom(room);
+
+  const NUM_STUDENTS = 35;
+  const playerIds: string[] = [];
+  for (let i = 0; i < NUM_STUDENTS; i++) {
+    const { player } = await joinGameRoom("777039", `Thí sinh ${i + 1}`, "panda");
+    playerIds.push(player.id);
+  }
+
+  // When game starts with 35 players, boss HP scales up (35 * 2 questions * 200 = 14000 HP)
+  await updateRoomControl("777039", "start");
+  const startedRoom = await getGameRoom("777039");
+  assert.equal(startedRoom?.maxBossHp, 14000, `Boss HP must scale to 14000 for 35 players, got ${startedRoom?.maxBossHp}`);
+  assert.equal(startedRoom?.bossHp, 14000);
+
+  // All 35 students hit question 0 correctly with "A"
+  await Promise.all(playerIds.map((id) => submitPlayerAnswer("777039", id, 0, "A")));
+
+  // Boss took damage but is NOT dead yet
+  const roomQ1 = await getGameRoom("777039");
+  assert.ok(roomQ1!.bossHp > 0, `Boss must still have HP remaining after Q1, remaining: ${roomQ1!.bossHp}`);
+
+  // Next question must transition cleanly without ending game prematurely
+  await updateRoomControl("777039", "next");
+  const roomQ2 = await getGameRoom("777039");
+  assert.equal(roomQ2?.state, "question", "Must successfully move to Question 2");
+  assert.equal(roomQ2?.currentQuestionIndex, 1, "Must be on Question 2 (index 1)");
+
+  // All 35 students answer question 1
+  await Promise.all(playerIds.map((id) => submitPlayerAnswer("777039", id, 1, "B")));
+
+  // Next after question 1 (last question) ends the game as victory for the class
+  await updateRoomControl("777039", "next");
+  const finalRoom = await getGameRoom("777039");
+  assert.equal(finalRoom?.state, "ended", "Game ends after completing all questions");
+  assert.equal(finalRoom?.winner, "class", "Class wins the arena battle");
 });

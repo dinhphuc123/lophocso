@@ -22,11 +22,11 @@ import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
 
-const KAHOOT_CHOICES: Record<string, { symbol: string; bg: string }> = {
-  A: { symbol: "▲", bg: "bg-red-600 active:bg-red-700 shadow-red-600/30" },
-  B: { symbol: "◆", bg: "bg-blue-600 active:bg-blue-700 shadow-blue-600/30" },
-  C: { symbol: "●", bg: "bg-amber-600 active:bg-amber-700 shadow-amber-600/30" },
-  D: { symbol: "■", bg: "bg-emerald-600 active:bg-emerald-700 shadow-emerald-600/30" },
+const CHOICE_THEMES: Record<string, { bg: string }> = {
+  A: { bg: "bg-red-600 active:bg-red-700 shadow-red-600/30" },
+  B: { bg: "bg-blue-600 active:bg-blue-700 shadow-blue-600/30" },
+  C: { bg: "bg-amber-600 active:bg-amber-700 shadow-amber-600/30" },
+  D: { bg: "bg-emerald-600 active:bg-emerald-700 shadow-emerald-600/30" },
 };
 
 function PlaySessionContent({ pin }: { pin: string }) {
@@ -363,8 +363,8 @@ function PlaySessionContent({ pin }: { pin: string }) {
                 {correctOpt && (
                   <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/20 backdrop-blur-md text-white text-sm font-bold">
                     <span>Đáp án đúng:</span>
-                    <span className="font-mono text-amber-300 font-black">
-                      {KAHOOT_CHOICES[correctOpt]?.symbol} {correctOpt}
+                    <span className="font-mono text-amber-300 font-black text-base">
+                      {correctOpt}
                     </span>
                   </div>
                 )}
@@ -554,12 +554,9 @@ function PlaySessionContent({ pin }: { pin: string }) {
       {/* When answer submitted: waiting state */}
       {hasSubmittedThisQ ? (
         <div className="my-auto text-center space-y-4 animate-in fade-in-50 duration-200">
-          <div className="w-24 h-24 rounded-3xl bg-indigo-950/80 border-2 border-amber-400 text-amber-300 mx-auto flex flex-col items-center justify-center shadow-xl shadow-amber-400/20 animate-pulse">
-            {typeof selectedAnswer === "string" && selectedAnswer in KAHOOT_CHOICES ? (
-              <>
-                <span className="text-3xl font-black">{KAHOOT_CHOICES[selectedAnswer].symbol}</span>
-                <span className="text-sm font-black">{selectedAnswer}</span>
-              </>
+          <div className="w-24 h-24 rounded-3xl bg-indigo-950/80 border-2 border-amber-400 text-amber-300 mx-auto flex items-center justify-center shadow-xl shadow-amber-400/20 animate-pulse">
+            {typeof selectedAnswer === "string" ? (
+              <span className="text-4xl font-black">{selectedAnswer}</span>
             ) : (
               <Check className="w-10 h-10 text-emerald-400 stroke-[3]" />
             )}
@@ -619,11 +616,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
             );
           })()}
 
-          {/* MULTIPLE CHOICE: 4 Kahoot Shapes (▲, ◆, ●, ■) */}
+          {/* MULTIPLE CHOICE */}
           {(!currentQ || currentQ.type === "multiple_choice") && (
             <div className="grid grid-cols-2 gap-3.5">
               {(["A", "B", "C", "D"] as const).map((ch) => {
-                const kMeta = KAHOOT_CHOICES[ch];
+                const theme = CHOICE_THEMES[ch];
                 const optText = currentQ?.options?.find((o) => o.id === ch)?.text;
 
                 return (
@@ -631,12 +628,9 @@ function PlaySessionContent({ pin }: { pin: string }) {
                     key={ch}
                     type="button"
                     onClick={() => handleAnswer(ch)}
-                    className={`${kMeta.bg} rounded-3xl text-white font-bold min-h-[5rem] flex flex-col items-center justify-center gap-1 px-3 py-2.5 shadow-lg active:scale-95 transition-transform cursor-pointer`}
+                    className={`${theme.bg} rounded-3xl text-white font-bold min-h-[5rem] flex flex-col items-center justify-center gap-1 px-3 py-2.5 shadow-lg active:scale-95 transition-transform cursor-pointer`}
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="text-2xl drop-shadow">{kMeta.symbol}</span>
-                      <span className="text-2xl font-black">{ch}</span>
-                    </div>
+                    <span className="text-3xl font-black">{ch}</span>
                     {optText && (
                       <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 opacity-95">
                         <MathText content={optText} />

@@ -373,9 +373,16 @@ export async function updateRoomControl(pin: string, action: "start" | "next" | 
 
   if (action === "start") {
     if (room.state !== "lobby") throw new Error("Trận đấu đã bắt đầu");
-    if (Object.keys(room.players).length === 0) throw new Error("Chưa có học sinh nào vào phòng");
+    const count = Object.keys(room.players).length;
+    if (count === 0) throw new Error("Chưa có học sinh nào vào phòng");
+    // Scale boss HP according to the number of players in the classroom (each player deals ~150-200 dmg per question)
+    if (room.mode === "arena") {
+      room.maxBossHp = Math.max(500, count * room.questions.length * 200);
+      room.bossHp = room.maxBossHp;
+    }
     begin(0);
   } else if (action === "reveal") {
+    if (room.state === "reveal") return room;
     if (room.state !== "question") throw new Error("Chưa có câu hỏi đang mở");
     reveal(room);
   } else if (action === "next") {

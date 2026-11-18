@@ -31,11 +31,11 @@ import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { playSfx, launchConfetti, setSoundMuted, playLobbyBgm, playCountdownBgm, stopBgm } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
 
-const KAHOOT_CHOICES: Record<string, { symbol: string; bg: string; bar: string }> = {
-  A: { symbol: "▲", bg: "bg-red-600 hover:bg-red-700 border-red-500", bar: "bg-red-500" },
-  B: { symbol: "◆", bg: "bg-blue-600 hover:bg-blue-700 border-blue-500", bar: "bg-blue-500" },
-  C: { symbol: "●", bg: "bg-amber-600 hover:bg-amber-700 border-amber-500", bar: "bg-amber-500" },
-  D: { symbol: "■", bg: "bg-emerald-600 hover:bg-emerald-700 border-emerald-500", bar: "bg-emerald-500" },
+const CHOICE_THEMES: Record<string, { bg: string; bar: string }> = {
+  A: { bg: "bg-red-600 hover:bg-red-700 border-red-500", bar: "bg-red-500" },
+  B: { bg: "bg-blue-600 hover:bg-blue-700 border-blue-500", bar: "bg-blue-500" },
+  C: { bg: "bg-amber-600 hover:bg-amber-700 border-amber-500", bar: "bg-amber-500" },
+  D: { bg: "bg-emerald-600 hover:bg-emerald-700 border-emerald-500", bar: "bg-emerald-500" },
 };
 
 export default function GameHostPage({ params }: { params: Promise<{ pin: string }> }) {
@@ -861,26 +861,25 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
               </div>
             )}
 
-            {/* Multiple Choice Options with Kahoot Shapes (▲, ◆, ●, ■) */}
+            {/* Multiple Choice Options */}
             {currentQ.type === "multiple_choice" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-left">
                 {currentQ.options.map((opt) => {
                   const isCorrect = isReveal && opt.id === room.correct;
-                  const kMeta = KAHOOT_CHOICES[opt.id] || { symbol: "", bg: "bg-slate-800", bar: "bg-slate-500" };
+                  const theme = CHOICE_THEMES[opt.id] || { bg: "bg-slate-800", bar: "bg-slate-500" };
 
                   return (
                     <div
                       key={opt.id}
                       className={`p-4 sm:p-5 rounded-2xl border-2 text-white shadow-md flex items-center justify-between transition-all ${
-                        kMeta.bg
+                        theme.bg
                       } ${isReveal && !isCorrect ? "opacity-30" : ""} ${
                         isReveal && isCorrect ? "ring-4 ring-white scale-102 font-bold" : ""
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
-                        <span className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center font-black text-base shrink-0 gap-1.5 shadow-inner">
-                          <span className="text-xl drop-shadow">{kMeta.symbol}</span>
-                          <span>{opt.id}</span>
+                        <span className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0 shadow-inner">
+                          {opt.id}
                         </span>
                         <span className="text-[18pt] sm:text-[20pt] font-semibold leading-snug">
                           <MathText content={opt.text} />
@@ -912,20 +911,18 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                       const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
                       const heightPct = total > 0 ? Math.max(10, Math.round((cnt / maxCount) * 100)) : 10;
                       const isCorrectOpt = optId === room.correct;
-                      const kMeta = KAHOOT_CHOICES[optId];
+                      const theme = CHOICE_THEMES[optId];
                       return (
                         <div key={optId} className="flex flex-col items-center justify-end h-full gap-1">
                           <span className="text-xs font-bold text-slate-200">{cnt} ({pct}%)</span>
                           <div className="w-full max-w-[52px] bg-slate-800 rounded-t-lg h-16 flex items-end overflow-hidden">
                             <div
-                              className={`w-full rounded-t-lg transition-all duration-500 ${isCorrectOpt ? "bg-emerald-400 ring-2 ring-white" : kMeta.bar}`}
+                              className={`w-full rounded-t-lg transition-all duration-500 ${isCorrectOpt ? "bg-emerald-400 ring-2 ring-white" : theme.bar}`}
                               style={{ height: `${heightPct}%` }}
                             />
                           </div>
-                          <span className={`text-xs font-black flex items-center gap-1 ${isCorrectOpt ? "text-emerald-400 font-extrabold" : "text-slate-300"}`}>
-                            <span>{kMeta.symbol}</span>
-                            <span>{optId}</span>
-                            {isCorrectOpt && <span>✓</span>}
+                          <span className={`text-xs font-black ${isCorrectOpt ? "text-emerald-400 font-extrabold" : "text-slate-300"}`}>
+                            {optId} {isCorrectOpt && "✓"}
                           </span>
                         </div>
                       );
