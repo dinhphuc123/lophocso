@@ -1,17 +1,66 @@
 import { EventEmitter } from "node:events";
 import net from "node:net";
 import tls from "node:tls";
-import { GameRoom, RoomView } from "./game-store";
+import { GamePlayer, GameRoom, RoomView } from "./game-store";
+import { getSupabase } from "./supabase";
 
 const ROOM_TTL_SEC = 2 * 60 * 60; // 2 hours
+const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 export interface GameRoomAdapter {
-  name: "memory" | "redis-tcp" | "redis-rest";
+  name: "memory" | "redis-tcp" | "redis-rest" | "supabase";
   get(pin: string): Promise<GameRoom | undefined>;
   save(room: GameRoom): Promise<void>;
   delete(pin: string): Promise<void>;
   publish(pin: string, view: RoomView): Promise<void>;
   subscribe(pin: string, cb: (view: RoomView) => void): () => void;
+}
+
+/**
+ * Deterministically merges two snapshots of the same GameRoom across serverless
+ * instances so concurrent player joins, answer submissions, and host state
+ * transitions never overwrite each other.
+ */
+export function mergeRooms(cur: GameRoom | undefined, incoming: GameRoom): GameRoom {
+  if (!cur) return incoming;
+  const mergedPlayers: Record<string, GamePlayer> = { ...(cur.players || {}) };
+  for (const [pid, incP] of Object.entries(incoming.players || {})) {
+    const curP = mergedPlayers[pid];
+    if (!curP) {
+      mergedPlayers[pid] = incP;
+      continue;
+    }
+    const curQ = curP.lastAnswer?.questionIndex ?? -1;
+    const incQ = incP.lastAnswer?.questionIndex ?? -1;
+    const newer = curQ > incQ ? curP : incP;
+    mergedPlayers[pid] = {
+      ...newer,
+      score: Math.max(curP.score ?? 0, incP.score ?? 0),
+      correctCount: Math.max(curP.correctCount ?? 0, incP.correctCount ?? 0),
+      crops: Math.max(curP.crops ?? 0, incP.crops ?? 0),
+      lives: Math.min(curP.lives ?? 3, incP.lives ?? 3),
+    };
+  }
+
+  const stateRank = (r: GameRoom) => {
+    if (r.state === "lobby") return -1;
+    if (r.state === "ended") return 1_000_000;
+    return r.currentQuestionIndex * 10 + (r.state === "reveal" ? 5 : 1);
+  };
+  const newerRoom = stateRank(cur) > stateRank(incoming) ? cur : incoming;
+  const maxBossHp = Math.max(cur.maxBossHp || 500, incoming.maxBossHp || 500);
+  const totalDamage = Object.values(mergedPlayers).reduce((sum, p) => sum + (p.score || 0), 0);
+  const bossHp =
+    newerRoom.mode === "arena" && newerRoom.state !== "lobby"
+      ? Math.max(0, Math.min(cur.bossHp ?? maxBossHp, incoming.bossHp ?? maxBossHp, maxBossHp - totalDamage))
+      : newerRoom.bossHp;
+
+  return {
+    ...newerRoom,
+    maxBossHp,
+    bossHp,
+    players: mergedPlayers,
+  };
 }
 
 // -------------------------------------------------------------
@@ -303,7 +352,131 @@ export class TcpRedisAdapter implements GameRoomAdapter {
 }
 
 // -------------------------------------------------------------
-// 4. FACTORY: AUTO-SELECT ADAPTER BASED ON ENVIRONMENT
+// 4. SUPABASE ADAPTER (Zero-extra-infra Vercel persistence via existing 'exams' table)
+// -------------------------------------------------------------
+export class SupabaseRoomAdapter implements GameRoomAdapter {
+  readonly name = "supabase";
+  private memoryFallback: MemoryRoomAdapter;
+
+  constructor() {
+    this.memoryFallback = new MemoryRoomAdapter();
+  }
+
+  private extractRoom(data: Record<string, unknown> | null): GameRoom | undefined {
+    if (!data) return undefined;
+    if (Array.isArray(data.questions) && data.questions.length > 0) {
+      const first = data.questions[0];
+      if (first && typeof first === "object" && "pin" in first && "questions" in first) {
+        const r = first as GameRoom;
+        if (r.createdAt && Date.now() - r.createdAt > ROOM_TTL_MS) return undefined;
+        r.players = r.players || {};
+        return r;
+      }
+    }
+    if (typeof data.description === "string" && data.description.startsWith("{")) {
+      try {
+        const r = JSON.parse(data.description) as GameRoom;
+        if (r && r.pin) {
+          if (r.createdAt && Date.now() - r.createdAt > ROOM_TTL_MS) return undefined;
+          r.players = r.players || {};
+          return r;
+        }
+      } catch {
+        // ignore malformed JSON
+      }
+    }
+    return undefined;
+  }
+
+  async get(pin: string): Promise<GameRoom | undefined> {
+    const supabase = getSupabase();
+    if (!supabase) return this.memoryFallback.get(pin);
+    try {
+      const { data, error } = await supabase
+        .from("exams")
+        .select("questions, description")
+        .eq("id", `__room__${pin}`)
+        .maybeSingle();
+      if (!error && data) {
+        const remote = this.extractRoom(data as Record<string, unknown>);
+        if (remote) {
+          const local = await this.memoryFallback.get(pin);
+          const merged = mergeRooms(local, remote);
+          await this.memoryFallback.save(merged);
+          return merged;
+        }
+      }
+    } catch {
+      // fall back to local memory on network glitch
+    }
+    return this.memoryFallback.get(pin);
+  }
+
+  async save(room: GameRoom): Promise<void> {
+    const localCur = await this.memoryFallback.get(room.pin);
+    let merged = mergeRooms(localCur, room);
+    await this.memoryFallback.save(merged);
+
+    const supabase = getSupabase();
+    if (!supabase) return;
+
+    try {
+      const { data } = await supabase
+        .from("exams")
+        .select("questions, description")
+        .eq("id", `__room__${room.pin}`)
+        .maybeSingle();
+      const remoteCur = this.extractRoom((data as Record<string, unknown>) || null);
+      if (remoteCur) {
+        merged = mergeRooms(remoteCur, merged);
+        await this.memoryFallback.save(merged);
+      }
+
+      const record = {
+        id: `__room__${merged.pin}`,
+        title: `[ROOM] ${merged.examTitle}`,
+        subject: "GAME_ROOM",
+        grade: "12",
+        status: "open",
+        duration: merged.timeLimitSec,
+        total_questions: merged.totalQuestions,
+        questions: [merged],
+        created_at: new Date(merged.createdAt || Date.now()).toISOString(),
+      };
+      await supabase.from("exams").upsert(record);
+
+      // Asynchronously purge stale rooms older than 6 hours when creating a fresh room
+      if (merged.state === "lobby" && Object.keys(merged.players).length === 0) {
+        const cutoff = new Date(Date.now() - ROOM_TTL_MS).toISOString();
+        void supabase.from("exams").delete().like("id", "__room__%").lt("created_at", cutoff);
+      }
+    } catch {
+      // memory fallback already saved
+    }
+  }
+
+  async delete(pin: string): Promise<void> {
+    await this.memoryFallback.delete(pin);
+    const supabase = getSupabase();
+    if (!supabase) return;
+    try {
+      await supabase.from("exams").delete().eq("id", `__room__${pin}`);
+    } catch {
+      // ignore
+    }
+  }
+
+  async publish(pin: string, view: RoomView): Promise<void> {
+    await this.memoryFallback.publish(pin, view);
+  }
+
+  subscribe(pin: string, cb: (view: RoomView) => void): () => void {
+    return this.memoryFallback.subscribe(pin, cb);
+  }
+}
+
+// -------------------------------------------------------------
+// 5. FACTORY: AUTO-SELECT ADAPTER BASED ON ENVIRONMENT
 // -------------------------------------------------------------
 declare global {
   var __gameRoomAdapter: GameRoomAdapter | undefined;
@@ -323,10 +496,8 @@ export function getGameRoomAdapter(): GameRoomAdapter {
     return (globalThis.__gameRoomAdapter = new TcpRedisAdapter(redisUrl));
   }
 
-  if (process.env.VERCEL) {
-    console.warn(
-      "[LopHocSo GameStore] Vercel serverless environment detected without UPSTASH_REDIS_REST_URL or REDIS_URL. Game rooms default to MemoryRoomAdapter which does not persist across separate serverless instances. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in Vercel project settings for multiplayer stability."
-    );
+  if (getSupabase()) {
+    return (globalThis.__gameRoomAdapter = new SupabaseRoomAdapter());
   }
 
   return (globalThis.__gameRoomAdapter = new MemoryRoomAdapter());

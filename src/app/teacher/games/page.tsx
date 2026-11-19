@@ -99,6 +99,9 @@ function GamesContent() {
       });
       const data = await res.json();
       if (data.success && data.room) {
+        try {
+          sessionStorage.setItem(`dethiso_host_room_${data.room.pin}`, JSON.stringify(data.room));
+        } catch {}
         router.push(`/teacher/games/host/${data.room.pin}`);
       } else {
         setError(data.error || "Không thể tạo phòng game");

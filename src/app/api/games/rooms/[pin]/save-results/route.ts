@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { teacherOnly } from "@/lib/auth";
 import { getGameRoom } from "@/lib/game-store";
-import { saveSubmission, saveExam, getExamWithFallback } from "@/lib/db";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, saveSubmission, saveExam, getExamWithFallback } from "@/lib/supabase";
 import { Exam, StudentSubmission } from "@/lib/types";
 
 /**

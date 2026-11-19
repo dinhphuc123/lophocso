@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { Exam, PublicQuestion, Question } from "./types";
-import { getExamWithFallback } from "./db";
+import { getExamWithFallback } from "./supabase";
 import { getCyberGatesPresetExam } from "./cyber-gates-presets";
 import { toPublicQuestion } from "./sanitize";
 import { matchShort } from "./grader";

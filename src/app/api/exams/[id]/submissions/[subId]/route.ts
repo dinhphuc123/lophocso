@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { getExamWithFallback, updateSubmission } from "@/lib/db";
 import { summarize } from "@/lib/grader";
 import { teacherOnly } from "@/lib/auth";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, getExamWithFallback, updateSubmission } from "@/lib/supabase";
 
 /**
  * Teacher enters points/feedback for essay answers:

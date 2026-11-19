@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { getAttempt, getExamWithFallback, saveSubmission } from "@/lib/db";
 import { gradeSubmission } from "@/lib/grader";
 import { shuffleExam } from "@/lib/shuffler";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, getAttempt, getExamWithFallback, saveSubmission } from "@/lib/supabase";
 
 const GRACE_MS = 60_000; // network + auto-submit slack
 

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { deleteClass, getClasses, saveClass, getSubmissions, getExams } from "@/lib/db";
 import { teacherOnly } from "@/lib/auth";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, deleteClass, getClasses, saveClass, getSubmissions, getExams } from "@/lib/supabase";
 import { ClassRoom } from "@/lib/types";
 
 const parseStudents = (v: unknown): string[] =>
@@ -74,10 +73,12 @@ export async function GET(req: Request) {
           }));
         }
         if (eRes.data && Array.isArray(eRes.data)) {
-          exams = eRes.data.map((e: Record<string, unknown>) => ({
-            id: String(e.id),
-            title: String(e.title),
-          }));
+          exams = eRes.data
+            .filter((e: Record<string, unknown>) => !String(e.id || "").startsWith("__room__"))
+            .map((e: Record<string, unknown>) => ({
+              id: String(e.id),
+              title: String(e.title),
+            }));
         }
       } catch (err) {
         console.warn("Supabase gradebook query error:", err);

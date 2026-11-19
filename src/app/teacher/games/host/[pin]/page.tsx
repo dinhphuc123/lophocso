@@ -225,44 +225,63 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   useEffect(() => {
     let es: EventSource | null = null;
     let fallbackTimer: NodeJS.Timeout | null = null;
+    let consecutiveErrors = 0;
+
+    // 0. Instant hydration from sessionStorage if room was just created in this browser tab
+    try {
+      const cached = sessionStorage.getItem(`dethiso_host_room_${pin}`);
+      if (cached) {
+        const parsed = JSON.parse(cached) as RoomView;
+        if (parsed && parsed.pin === pin) {
+          setRoom(parsed);
+          setError(null);
+          setLoading(false);
+        }
+      }
+    } catch {}
+
+    const applyRoom = (view: RoomView) => {
+      consecutiveErrors = 0;
+      setRoom(view);
+      setError(null);
+      setLoading(false);
+      try {
+        sessionStorage.setItem(`dethiso_host_room_${pin}`, JSON.stringify(view));
+      } catch {}
+    };
+
+    const pollOnce = () => {
+      fetch(`/api/games/rooms/${pin}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.success && d.room) {
+            applyRoom(d.room);
+          } else if (d.error) {
+            consecutiveErrors++;
+            if (consecutiveErrors >= 3) {
+              setError(d.error);
+              setLoading(false);
+            }
+          }
+        })
+        .catch(() => {});
+    };
 
     const startPolling = () => {
       if (fallbackTimer) return;
-      fallbackTimer = setInterval(() => {
-        fetch(`/api/games/rooms/${pin}`)
-          .then((r) => r.json())
-          .then((d) => {
-            if (d.success && d.room) {
-              setRoom(d.room);
-              setLoading(false);
-            } else if (d.error) {
-              setError(d.error);
-            }
-          })
-          .catch(() => {});
-      }, 1500);
+      fallbackTimer = setInterval(pollOnce, 1500);
     };
 
     // Immediate fetch so view renders without waiting for SSE initial handshake
-    fetch(`/api/games/rooms/${pin}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.success && d.room) {
-          setRoom(d.room);
-          setLoading(false);
-        } else if (d.error) {
-          setError(d.error);
-        }
-      })
-      .catch(() => {});
+    pollOnce();
+    startPolling();
 
     try {
       es = new EventSource(`/api/games/rooms/${pin}/events`);
       es.onmessage = (e) => {
         try {
           const view = JSON.parse(e.data) as RoomView;
-          setRoom(view);
-          setLoading(false);
+          applyRoom(view);
         } catch {
           // ignore malformed
         }
@@ -293,6 +312,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
       const data = await res.json();
       if (data.success && data.room) {
         setRoom(data.room);
+        setError(null);
       } else if (data.error) {
         alert(data.error);
       }
@@ -301,7 +321,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     }
   };
 
-  if (loading) {
+  if (loading && !room) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center text-sm">
         <Sparkles className="w-5 h-5 animate-spin text-amber-400 mr-2" />
@@ -310,7 +330,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     );
   }
 
-  if (error || !room) {
+  if (!room) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 space-y-4">
         <div className="text-xl font-bold text-rose-400">⚠️ {error || "Phòng không tồn tại"}</div>

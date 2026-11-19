@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { teacherOnly } from "@/lib/auth";
-import { getClasses, saveClass, saveExam, saveSubmission } from "@/lib/db";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, getClasses, saveClass, saveExam, saveSubmission } from "@/lib/supabase";
 import {
   ActivityCategory,
   ClassGroup,

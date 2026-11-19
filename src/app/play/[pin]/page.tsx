@@ -115,8 +115,10 @@ function PlaySessionContent({ pin }: { pin: string }) {
             if (d.success && d.room) syncRoom(d.room);
           })
           .catch(() => {});
-      }, 1500);
+      }, 1800);
     };
+
+    startPolling();
 
     try {
       es = new EventSource(`/api/games/rooms/${pin}/events`);

@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { getSubmissions, getExamById, getExamWithFallback, getActiveAttempts, saveSubmission } from "@/lib/db";
 import { teacherOnly } from "@/lib/auth";
 import { gradeSubmission } from "@/lib/grader";
 import { shuffleExam } from "@/lib/shuffler";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, getSubmissions, getExamById, getExamWithFallback, getActiveAttempts, saveSubmission } from "@/lib/supabase";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await teacherOnly(req);

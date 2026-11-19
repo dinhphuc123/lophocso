@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { teacherOnly } from "@/lib/auth";
-import { saveSubmission, saveExam } from "@/lib/db";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, saveSubmission, saveExam } from "@/lib/supabase";
 import { Exam, StudentSubmission } from "@/lib/types";
 
 export async function POST(req: Request) {

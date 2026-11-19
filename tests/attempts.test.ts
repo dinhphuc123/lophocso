@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startAttempt, recordHeartbeat, getActiveAttempts, saveSubmission, saveExam, getExamWithFallback } from "../src/lib/db";
+import { startAttempt, recordHeartbeat, getActiveAttempts, saveSubmission, saveExam, getExamWithFallback } from "../src/lib/supabase";
 import { StudentSubmission, Exam } from "../src/lib/types";
 
 test("attempts: starts an attempt and lists in getActiveAttempts", () => {

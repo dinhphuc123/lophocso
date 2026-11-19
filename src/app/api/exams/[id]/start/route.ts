@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getExamWithFallback, startAttempt } from "@/lib/db";
+import { getExamWithFallback, startAttempt } from "@/lib/supabase";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 /** Student starts (or resumes) an attempt; the server records the start time. */

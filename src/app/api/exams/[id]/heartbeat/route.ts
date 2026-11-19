@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { recordHeartbeat } from "@/lib/db";
+import { recordHeartbeat } from "@/lib/supabase";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

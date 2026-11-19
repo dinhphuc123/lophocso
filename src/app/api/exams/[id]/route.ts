@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { getExamWithFallback, deleteExam, saveExam } from "@/lib/db";
 import { isTeacher, teacherOnly } from "@/lib/auth";
 import { toPublicExam } from "@/lib/sanitize";
 import { shuffleExam } from "@/lib/shuffler";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, getExamWithFallback, deleteExam, saveExam } from "@/lib/supabase";
 import { Exam } from "@/lib/types";
 
 // Teachers get the full exam; everyone else gets it without answer key or solutions.

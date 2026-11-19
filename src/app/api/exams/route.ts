@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { getExams, saveExam } from "@/lib/db";
 import { parseExamText } from "@/lib/parser";
 import { teacherOnly } from "@/lib/auth";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, getExams, saveExam } from "@/lib/supabase";
 import { Exam } from "@/lib/types";
 
 export async function GET(req: Request) {
@@ -18,7 +17,9 @@ export async function GET(req: Request) {
         .order("created_at", { ascending: false });
 
       if (!error && Array.isArray(data)) {
-        const exams: Exam[] = data.map((row: Record<string, unknown>) => {
+        const exams: Exam[] = data
+          .filter((row: Record<string, unknown>) => !String(row.id || "").startsWith("__room__"))
+          .map((row: Record<string, unknown>) => {
           let targetClass = String(row.target_class || "");
           if (!targetClass && typeof row.description === "string" && row.description.includes("Lớp: ")) {
             targetClass = row.description.split("|")[0].replace("Lớp: ", "").trim();

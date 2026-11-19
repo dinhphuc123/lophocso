@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDashboardStats } from "@/lib/db";
+import { getDashboardStats } from "@/lib/supabase";
 import { teacherOnly } from "@/lib/auth";
 
 export async function GET(req: Request) {

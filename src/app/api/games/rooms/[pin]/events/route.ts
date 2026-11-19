@@ -1,4 +1,4 @@
-import { getGameRoom, subscribeRoom, tickRoom, viewRoom } from "@/lib/game-store";
+import { getGameRoom, RoomView, subscribeRoom, viewRoom } from "@/lib/game-store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,9 +19,13 @@ export async function GET(
 
   const stream = new ReadableStream({
     start(controller) {
-      const send = (data: unknown) => {
+      let lastFingerprint = "";
+      const send = (view: RoomView) => {
         try {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+          const fp = JSON.stringify({ ...view, serverNow: 0, remainingMs: 0 });
+          if (fp === lastFingerprint) return;
+          lastFingerprint = fp;
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(view)}\n\n`));
         } catch {
           // stream was cancelled
         }
@@ -30,13 +34,14 @@ export async function GET(
       // Initial push
       send(viewRoom(room));
 
-      // Push on state changes (player join, answer, teacher control)
+      // Push on in-process state changes (player join, answer, teacher control)
       unsub = subscribeRoom(pin, (view) => send(view));
 
-      // Heartbeat once every 1s: drives tickRoom for timer expiration
-      timer = setInterval(() => {
-        void tickRoom(pin);
-      }, 1000);
+      // Heartbeat every 1.2s: drives timer expiration AND syncs cross-Lambda updates from Supabase/Redis
+      timer = setInterval(async () => {
+        const latest = await getGameRoom(pin);
+        if (latest) send(viewRoom(latest));
+      }, 1200);
     },
     cancel() {
       unsub?.();
