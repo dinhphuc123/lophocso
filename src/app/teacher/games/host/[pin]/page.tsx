@@ -302,7 +302,26 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     };
   }, [pin]);
 
+  const controlBusyRef = useRef(false);
+
+  // Smooth 1-second local countdown synced to server remainingMs
+  const [hostCountdown, setHostCountdown] = useState<number>(0);
+  useEffect(() => {
+    if (!room || room.state !== "question") {
+      setHostCountdown(0);
+      return;
+    }
+    setHostCountdown(Math.ceil((room.remainingMs ?? 0) / 1000));
+    const timer = setInterval(() => {
+      setHostCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.currentQuestionIndex, room?.state]);
+
   const sendControl = async (command: "start" | "next" | "reveal" | "end") => {
+    if (controlBusyRef.current) return;
+    controlBusyRef.current = true;
     try {
       const res = await fetch(`/api/games/rooms/${pin}`, {
         method: "POST",
@@ -318,8 +337,34 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
       }
     } catch (e) {
       console.error(e);
+    } finally {
+      controlBusyRef.current = false;
     }
   };
+
+  // Presenter clicker / keyboard shortcuts (Space or ArrowRight advances stage)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (qrZoomOpen || showBonusModal) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space" || e.code === "ArrowRight") {
+        if (!room) return;
+        e.preventDefault();
+        if (leaderboardModalOpen) {
+          setLeaderboardModalOpen(false);
+          void sendControl("next");
+          return;
+        }
+        if (room.state === "lobby" && (room.players?.length ?? 0) > 0) void sendControl("start");
+        else if (room.state === "question") void sendControl("reveal");
+        else if (room.state === "reveal") void sendControl("next");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.state, room?.players?.length, qrZoomOpen, showBonusModal, leaderboardModalOpen]);
 
   if (loading && !room) {
     return (
@@ -760,9 +805,15 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             >
               {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
-            {room.remainingMs > 0 && !isReveal && (
-              <div className="px-3 py-1.5 rounded-xl bg-amber-950 border border-amber-800 text-amber-300 text-xs font-mono font-bold">
-                ⏳ {Math.ceil(room.remainingMs / 1000)}s
+            {!isReveal && hostCountdown > 0 && (
+              <div
+                className={`px-3.5 py-1.5 rounded-xl border text-xs font-mono font-black transition-colors ${
+                  hostCountdown <= 5
+                    ? "bg-rose-950 border-rose-500 text-rose-300 animate-pulse"
+                    : "bg-amber-950 border-amber-800 text-amber-300"
+                }`}
+              >
+                ⏳ {hostCountdown}s
               </div>
             )}
 

@@ -443,7 +443,10 @@ export class SupabaseRoomAdapter implements GameRoomAdapter {
         questions: [merged],
         created_at: new Date(merged.createdAt || Date.now()).toISOString(),
       };
-      await supabase.from("exams").upsert(record);
+      const { error: upsertErr } = await supabase.from("exams").upsert(record);
+      if (upsertErr) {
+        console.error("[SupabaseRoomAdapter] upsert error:", upsertErr.message);
+      }
 
       // Asynchronously purge stale rooms older than 6 hours when creating a fresh room
       if (merged.state === "lobby" && Object.keys(merged.players).length === 0) {
