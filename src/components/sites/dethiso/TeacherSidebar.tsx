@@ -100,7 +100,9 @@ export function TeacherSidebar({
             <button
               type="button"
               onClick={onToggleAutoHide}
-              className="hidden lg:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
+              aria-expanded={!isCollapsed}
+              aria-label={autoHide ? "Ghim cố định thanh menu" : "Bật tự động ẩn thanh menu"}
+              className="hidden lg:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               title={autoHide ? "Ghim cố định thanh menu" : "Bật tự động ẩn thanh menu"}
             >
               {autoHide ? <PanelLeftOpen className="w-4 h-4 text-blue-600" /> : <PanelLeftClose className="w-4 h-4" />}
@@ -131,7 +133,7 @@ export function TeacherSidebar({
                 Khu vực giáo viên
               </div>
             )}
-            <nav className="space-y-1">
+            <nav className="space-y-1" aria-label="Khu vực giáo viên">
               {mainNav.map((item) => {
                 const isActive = pathname === item.href;
                 const Icon = item.icon;
@@ -141,8 +143,9 @@ export function TeacherSidebar({
                     href={item.href}
                     onClick={onClose}
                     title={item.name}
+                    aria-current={isActive ? "page" : undefined}
                     className={`
-                      flex items-center rounded-lg font-medium transition-colors py-2.5
+                      flex items-center rounded-lg font-medium transition-colors py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
                       ${isCollapsed ? "justify-center px-0" : "justify-between px-3"}
                       ${isActive 
                         ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-semibold" 
@@ -177,13 +180,14 @@ export function TeacherSidebar({
                 <Gamepad2 className="w-3.5 h-3.5" />
               </div>
             )}
-            <nav className="space-y-1">
+            <nav className="space-y-1" aria-label="Trò chơi trên lớp">
               <Link
                 href="/teacher/games"
                 onClick={onClose}
                 title="Game lớp học"
+                aria-current={isGamesActive ? "page" : undefined}
                 className={`
-                  flex items-center rounded-lg font-medium transition-colors py-2.5
+                  flex items-center rounded-lg font-medium transition-colors py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
                   ${isCollapsed ? "justify-center px-0" : "justify-between px-3"}
                   ${isGamesActive 
                     ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-semibold" 
