@@ -3,6 +3,7 @@ import { isTeacher, teacherOnly } from "@/lib/auth";
 import { toPublicExam } from "@/lib/sanitize";
 import { shuffleExam } from "@/lib/shuffler";
 import { getSupabase, getExamWithFallback, deleteExam, saveExam } from "@/lib/supabase";
+import { getCyberGatesPresetExam } from "@/lib/cyber-gates-presets";
 import { Exam } from "@/lib/types";
 import { ensureQuestionsTimers } from "@/lib/question-timer";
 import { indexExamQuestionsIntoBank } from "@/lib/question-bank";
@@ -12,7 +13,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const { id } = await params;
     const code = new URL(req.url).searchParams.get("code");
-    let exam = await getExamWithFallback(id);
+    let exam = getCyberGatesPresetExam(id) || (await getExamWithFallback(id));
 
     if (!exam) {
       return NextResponse.json({ success: false, error: "Không tìm thấy đề thi" }, { status: 404 });

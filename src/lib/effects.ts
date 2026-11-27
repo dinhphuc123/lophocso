@@ -118,6 +118,8 @@ export function playCountdownBgm() {
 /** Haptic vibration for mobile phones (gentle feedback without classroom noise) */
 export function triggerHaptic(type: "tap" | "correct" | "wrong") {
   if (typeof window === "undefined" || !("vibrate" in navigator)) return;
+  const ua = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+  if (ua && !ua.hasBeenActive) return;
   try {
     if (type === "tap") navigator.vibrate(15);
     else if (type === "correct") navigator.vibrate([25, 40, 35]);

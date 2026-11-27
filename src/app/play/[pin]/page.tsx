@@ -64,8 +64,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
     setMuted(nextMuted);
   };
 
+  const joinInFlightRef = useRef(false);
+
   // 1. Join room (persisting player id & anti-spoofing secret per browser tab via sessionStorage)
   useEffect(() => {
+    if (joinInFlightRef.current) return;
+    joinInFlightRef.current = true;
+
     const storageKey = `dethiso_player_${pin}`;
     const secretKey = `dethiso_secret_${pin}`;
     const savedId = typeof window !== "undefined" ? sessionStorage.getItem(storageKey) : null;
@@ -96,9 +101,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
             if (sec) sessionStorage.setItem(secretKey, sec);
           } catch {}
         } else {
+          joinInFlightRef.current = false;
           setError(data.error || "Không thể tham gia phòng");
         }
       } catch {
+        joinInFlightRef.current = false;
         setError("Lỗi kết nối máy chủ");
       } finally {
         setLoading(false);

@@ -370,10 +370,10 @@ export class GameRoomEngine {
     const players: Record<string, GamePlayer> = {};
     if (controlMode === "tv_teams") {
       const teamDefs = [
-        { id: "team_1", name: "Tổ 1 (Đội Đỏ)", avatar: "dragon" },
-        { id: "team_2", name: "Tổ 2 (Đội Xanh)", avatar: "shark" },
-        { id: "team_3", name: "Tổ 3 (Đội Vàng)", avatar: "tiger" },
-        { id: "team_4", name: "Tổ 4 (Đội Tím)", avatar: "eagle" },
+        { id: "team_1", name: "Tổ 1 (Đỏ)", avatar: "dragon" },
+        { id: "team_2", name: "Tổ 2 (Xanh)", avatar: "eagle" },
+        { id: "team_3", name: "Tổ 3 (Vàng)", avatar: "lion" },
+        { id: "team_4", name: "Tổ 4 (Tím)", avatar: "wizard" },
       ];
       teamDefs.forEach((t, idx) => {
         players[t.id] = {
@@ -1063,6 +1063,7 @@ export class GameRoomEngine {
         room.bonusTimeMs = 0;
         room.isPaused = false;
         room.pausedRemainingMs = undefined;
+        room.lastEventBanner = undefined;
       };
 
       if (action === "toggle_lock") {

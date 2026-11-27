@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getExamWithFallback } from "@/lib/supabase";
+import { getCyberGatesPresetExam } from "@/lib/cyber-gates-presets";
 import { loadMergedClasses } from "@/app/api/classes/route";
 import { toPublicClassRoster } from "@/lib/roster";
 
@@ -12,7 +13,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const exam = await getExamWithFallback(id);
+  const exam = getCyberGatesPresetExam(id) || (await getExamWithFallback(id));
   if (!exam) {
     return NextResponse.json({ success: false, error: "Không tìm thấy đề thi" }, { status: 404 });
   }

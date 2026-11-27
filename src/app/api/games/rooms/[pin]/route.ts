@@ -193,6 +193,13 @@ export async function POST(
     return NextResponse.json({ success: false, error: "Action không hợp lệ" }, { status: 400 });
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ success: false, error }, { status: 500 });
+    const status = error.includes("khóa")
+      ? 423
+      : error.includes("không tồn tại")
+      ? 404
+      : error.includes("đầy") || error.includes("đã đóng") || error.includes("tạm dừng")
+      ? 409
+      : 400;
+    return NextResponse.json({ success: false, error }, { status });
   }
 }
