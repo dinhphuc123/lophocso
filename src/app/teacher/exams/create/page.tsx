@@ -19,7 +19,8 @@ import {
   Table as TableIcon,
   Clock,
   Wand2,
-  CopyPlus
+  CopyPlus,
+  AlertTriangle
 } from "lucide-react";
 import { parseExamText } from "@/lib/parser";
 import { applyBulkQuestionTimer, inferQuestionTimeSec } from "@/lib/question-timer";
@@ -36,6 +37,33 @@ function readImageFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Không thể đọc tệp ảnh"));
     reader.readAsDataURL(file);
   });
+}
+
+function isLikelyMissingFigure(q: Question): boolean {
+  const hasImage = Boolean(q.imageUrl || (q.imageUrls && q.imageUrls.length > 0));
+  if (hasImage) return false;
+
+  const text = (q.text + " " + (q.explanation || "")).toLowerCase();
+  const figureKeywords = [
+    "hình bên",
+    "hình vẽ bên",
+    "hình vẽ dưới",
+    "hình dưới đây",
+    "hình vẽ",
+    "như hình",
+    "đồ thị bên",
+    "đồ thị hàm số bên",
+    "cho đồ thị",
+    "bảng biến thiên bên",
+    "bảng biến thiên",
+    "bảng xét dấu",
+    "cho hình chóp",
+    "cho hình lăng trụ",
+    "cho hình hộp",
+    "cho tứ diện",
+    "thiết diện",
+  ];
+  return figureKeywords.some((kw) => text.includes(kw));
 }
 
 export default function CreateExamPage() {
@@ -829,6 +857,37 @@ Câu 4. [TL][VD] Có hai chiếc hộp, hộp I có 6 quả bóng màu đỏ và
                       questionNumber={idx + 1}
                       onRemoveImage={(imgIdx) => handleRemoveQuestionImage(idx, imgIdx)}
                     />
+
+                    {/* Missing Figure Alert Banner with Instant Upload / Paste Hint */}
+                    {isLikelyMissingFigure(q) && (
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex flex-wrap items-center justify-between gap-2 animate-in fade-in-50">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span className="font-semibold">
+                            Câu hỏi có nhắc đến hình vẽ / đồ thị nhưng chưa có ảnh đính kèm:
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <label className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors shadow-2xs">
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>Tải ảnh lên</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleAddQuestionImage(idx, f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          <span className="text-[10px] text-muted-foreground italic hidden sm:inline">
+                            (hoặc bấm &ldquo;Sửa câu&rdquo; rồi Ctrl+V để dán ảnh trực tiếp)
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Multiple Choice Preview & Interactive Answer Selector */}
                     {q.type === "multiple_choice" && (
