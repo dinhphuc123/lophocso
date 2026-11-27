@@ -2,7 +2,14 @@ import { NextResponse } from "next/server";
 import { teacherOnly } from "@/lib/auth";
 import { gradeSubmission } from "@/lib/grader";
 import { shuffleExam } from "@/lib/shuffler";
-import { getSupabase, getSubmissions, getExamById, getExamWithFallback, getActiveAttempts, saveSubmission } from "@/lib/supabase";
+import {
+  getActiveAttempts,
+  getExamWithFallback,
+  getSubmissions,
+  getSupabase,
+  saveSubmission,
+} from "@/lib/supabase";
+import { StudentSubmission } from "@/lib/types";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await teacherOnly(req);
@@ -30,11 +37,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             const subId = String(row.id);
             if (!localMap.has(subId)) {
               const details = Array.isArray(row.details) ? row.details : [];
-              const mapped = {
+              const mapped: StudentSubmission = {
                 id: subId,
                 examId: String(row.exam_id || id),
+                studentStt: typeof row.student_stt === "number" ? row.student_stt : undefined,
                 studentName: String(row.student_name || "Học sinh"),
                 studentClass: String(row.class_name || "Tự do"),
+                examCode: row.exam_code ? String(row.exam_code) : undefined,
+                tabSwitches: typeof row.tab_switches === "number" ? row.tab_switches : 0,
+                source: (row.source as StudentSubmission["source"]) || "online",
                 startedAt: String(row.started_at || row.submitted_at || new Date().toISOString()),
                 submittedAt: String(row.submitted_at || new Date().toISOString()),
                 score: Number(row.score) || 0,
@@ -55,11 +66,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      exam, 
+    return NextResponse.json({
+      success: true,
+      exam,
       submissions,
-      activeAttempts: getActiveAttempts(id)
+      activeAttempts: getActiveAttempts(id),
     });
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : String(err);
@@ -77,13 +88,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ success: false, error: "Đề thi không tồn tại" }, { status: 404 });
     }
 
-    const { studentName, studentClass, answers, code, overrideScore } = await req.json();
+    const { studentName, studentClass, studentStt, answers, code, overrideScore, source } = await req.json();
     const name = typeof studentName === "string" && studentName.trim() ? studentName.trim() : "Học sinh OMR";
     const cls = typeof studentClass === "string" && studentClass.trim() ? studentClass.trim() : exam.targetClass || "12A1";
+    const stt = typeof studentStt === "number" && studentStt > 0 ? Math.floor(studentStt) : undefined;
     const cleanAnswers = answers && typeof answers === "object" && !Array.isArray(answers) ? answers : {};
-    const targetExam = typeof code === "string" && code ? shuffleExam(exam, code) : exam;
+    const effectiveCode = typeof code === "string" && code.trim() ? code.trim() : "101";
+    const targetExam = effectiveCode ? shuffleExam(exam, effectiveCode) : exam;
 
     const submission = gradeSubmission(targetExam, name, cls, cleanAnswers, new Date().toISOString());
+    submission.studentStt = stt;
+    submission.examCode = effectiveCode;
+    submission.source = source || "omr";
     if (typeof overrideScore === "number" && Number.isFinite(overrideScore)) {
       submission.score = Math.min(10, Math.max(0, Number(overrideScore.toFixed(2))));
     }
@@ -93,18 +109,36 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const supabase = getSupabase();
     if (supabase) {
       try {
-        await supabase.from("submissions").upsert({
+        const fullPayload = {
           id: submission.id,
           exam_id: submission.examId,
+          student_stt: submission.studentStt ?? null,
           student_name: submission.studentName,
           class_name: submission.studentClass,
+          exam_code: submission.examCode || "101",
+          source: submission.source || "omr",
           score: submission.score,
           total_score: submission.totalScore,
           answers: submission.answers,
           details: submission.details,
           started_at: submission.startedAt,
           submitted_at: submission.submittedAt,
-        });
+        };
+        const res = await supabase.from("submissions").upsert(fullPayload);
+        if (res.error) {
+          await supabase.from("submissions").upsert({
+            id: submission.id,
+            exam_id: submission.examId,
+            student_name: submission.studentName,
+            class_name: submission.studentClass,
+            score: submission.score,
+            total_score: submission.totalScore,
+            answers: submission.answers,
+            details: submission.details,
+            started_at: submission.startedAt,
+            submitted_at: submission.submittedAt,
+          });
+        }
       } catch (err) {
         console.error("Supabase OMR saveSubmission error:", err);
       }

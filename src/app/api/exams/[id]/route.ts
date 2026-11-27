@@ -4,6 +4,8 @@ import { toPublicExam } from "@/lib/sanitize";
 import { shuffleExam } from "@/lib/shuffler";
 import { getSupabase, getExamWithFallback, deleteExam, saveExam } from "@/lib/supabase";
 import { Exam } from "@/lib/types";
+import { ensureQuestionsTimers } from "@/lib/question-timer";
+import { indexExamQuestionsIntoBank } from "@/lib/question-bank";
 
 // Teachers get the full exam; everyone else gets it without answer key or solutions.
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -82,9 +84,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (title !== undefined) exam.title = String(title).trim();
     if (subject !== undefined) exam.subject = String(subject).trim();
-    if (Array.isArray(questions)) exam.questions = questions;
+    if (Array.isArray(questions)) exam.questions = ensureQuestionsTimers(questions);
 
     saveExam(exam);
+    void indexExamQuestionsIntoBank(exam);
 
     if (supabase) {
       const fullUpdate: Record<string, unknown> = {

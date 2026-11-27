@@ -60,7 +60,7 @@ export function generateBalancedGroups(
 
   const groups: ClassGroup[] = Array.from({ length: k }, (_, idx) => ({
     id: `grp-${idx + 1}-${Date.now().toString(36)}`,
-    name: `Nhóm ${idx + 1}`,
+    name: `Tổ ${idx + 1}`,
     color: GROUP_COLORS[idx % GROUP_COLORS.length],
     leader: undefined,
     members: [],
@@ -76,6 +76,7 @@ export function generateBalancedGroups(
 }
 
 export interface StudentParticipationBreakdown {
+  studentStt?: number;
   studentName: string;
   groupName?: string;
   speechStars: number;
@@ -91,10 +92,16 @@ export function computeStudentParticipation(
   studentName: string,
   logs: ParticipationLog[],
   groups: ClassGroup[],
-  config: ParticipationConfig
+  config: ParticipationConfig,
+  studentStt?: number
 ): StudentParticipationBreakdown {
   const norm = normalizeStudentName(studentName);
-  const myLogs = logs.filter((l) => normalizeStudentName(l.studentName) === norm);
+  const myLogs = logs.filter((l) => {
+    if (typeof studentStt === "number" && typeof l.studentStt === "number") {
+      return l.studentStt === studentStt;
+    }
+    return normalizeStudentName(l.studentName) === norm;
+  });
 
   let speechStars = 0;
   let groupWorkStars = 0;
@@ -119,6 +126,7 @@ export function computeStudentParticipation(
   const group = groups.find((g) => g.members.some((m) => normalizeStudentName(m) === norm));
 
   return {
+    studentStt,
     studentName,
     groupName: group?.name,
     speechStars,
@@ -147,23 +155,16 @@ export interface StudentGradebookRowResult {
   finalAvgScore: number | null;
 }
 
-/**
- * Phân bổ quỹ Điểm cộng (totalBonusPoints) vào các Bài kiểm tra thường xuyên của học sinh:
- * - Nếu `config.targetExamId` là một mã đề cụ thể: ưu tiên cộng tối đa vào bài đó trước,
- *   nếu còn dư và các bài khác còn chỗ trống (< 10.0) thì tự động bảo lưu/chuyển tiếp.
- * - Nếu `config.targetExamId === "auto"` (mặc định): cộng tuần tự vào các bài kiểm tra học sinh đã làm,
- *   khống chế mỗi bài tăng tối đa `config.maxBonusPerExam` và tổng điểm sau cộng không vượt quá `10.0`.
- * - Phần điểm cộng chưa dùng hết được giữ lại trong `remainingBankedBonus` (Bảo lưu sang bài kiểm tra sau).
- */
 export function applyBonusToStudentExams(
   studentName: string,
   examIds: string[],
   rawScoresByExam: Record<string, number | null>,
   logs: ParticipationLog[],
   groups: ClassGroup[],
-  config: ParticipationConfig
+  config: ParticipationConfig,
+  studentStt?: number
 ): StudentGradebookRowResult {
-  const breakdown = computeStudentParticipation(studentName, logs, groups, config);
+  const breakdown = computeStudentParticipation(studentName, logs, groups, config, studentStt);
   const maxPerExam = Math.max(0, Number(config.maxBonusPerExam) || 2.0);
   let availableBonus = breakdown.totalBonusPoints;
 
@@ -178,7 +179,6 @@ export function applyBonusToStudentExams(
     };
   }
 
-  // Order exams so targetExamId (if specified) receives bonus first, then remaining exams in order
   const orderedExamIds = [...examIds];
   if (config.targetExamId && config.targetExamId !== "auto" && orderedExamIds.includes(config.targetExamId)) {
     orderedExamIds.sort((a, b) => (a === config.targetExamId ? -1 : b === config.targetExamId ? 1 : 0));
@@ -202,7 +202,6 @@ export function applyBonusToStudentExams(
   const totalBonusApplied = Number((breakdown.totalBonusPoints - availableBonus).toFixed(2));
   const remainingBankedBonus = Number(availableBonus.toFixed(2));
 
-  // Compute raw average & final average across taken exams
   let rawSum = 0;
   let finalSum = 0;
   let takenCount = 0;
@@ -237,6 +236,8 @@ export function getCategoryLabel(cat: ActivityCategory): string {
       return "Thảo luận / Làm nhóm";
     case "presentation":
       return "Trình bày nhóm";
+    case "game_reward":
+      return "Thưởng Đấu trí Game";
     default:
       return "Điểm thưởng khác";
   }

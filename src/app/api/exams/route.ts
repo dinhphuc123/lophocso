@@ -3,6 +3,9 @@ import { parseExamText } from "@/lib/parser";
 import { teacherOnly } from "@/lib/auth";
 import { getSupabase, getExams, saveExam } from "@/lib/supabase";
 import { Exam } from "@/lib/types";
+import { ensureQuestionsTimers } from "@/lib/question-timer";
+import { inferGradeFromExam } from "@/lib/matrix-calculator";
+import { indexExamQuestionsIntoBank } from "@/lib/question-bank";
 
 export async function GET(req: Request) {
   const denied = await teacherOnly(req);
@@ -82,19 +85,28 @@ export async function POST(req: Request) {
     }
 
     const id = `de-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const timedQuestions = ensureQuestionsTimers(parsedQuestions);
+    const inferredGrade = inferGradeFromExam({
+      grade: body.grade,
+      title: title.trim(),
+      subject: subject || "Toán học",
+      targetClass: targetClass || "Toàn trường",
+    });
     const newExam: Exam = {
       id,
       title: title.trim(),
       subject: subject || "Toán học",
+      grade: inferredGrade,
       targetClass: targetClass || "Toàn trường",
       durationMinutes: Math.min(Math.max(Number(durationMinutes) || 45, 1), 300),
       deadline: deadline || undefined,
       status: "open",
       createdAt: new Date().toISOString(),
-      questions: parsedQuestions,
+      questions: timedQuestions,
     };
 
     saveExam(newExam); // Keep in local cache first so it's not lost
+    void indexExamQuestionsIntoBank(newExam);
 
     let supabaseError: string | null = null;
     const supabase = getSupabase();
@@ -104,7 +116,7 @@ export async function POST(req: Request) {
         id: newExam.id,
         title: newExam.title,
         subject: newExam.subject,
-        grade: "12",
+        grade: newExam.grade || "12",
         status: newExam.status,
         duration: newExam.durationMinutes,
         duration_minutes: newExam.durationMinutes,
@@ -126,7 +138,7 @@ export async function POST(req: Request) {
           id: newExam.id,
           title: newExam.title,
           subject: newExam.subject,
-          grade: "12",
+          grade: newExam.grade || "12",
           status: newExam.status,
           duration: newExam.durationMinutes,
           total_questions: newExam.questions.length,

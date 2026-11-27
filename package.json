@@ -1,30 +1,12 @@
 {
-  "name": "khaothiso",
-  "version": "0.6.1",
+  "name": "lophocso",
+  "version": "1.0.0",
   "private": true,
-  "description": "KhaoThiSo - Nền tảng Khảo thí & Đấu trí Lớp học chuẩn BGD 2025",
-  "author": "JCodesMore",
+  "description": "Lớp Học Số - Nền tảng Khảo thí, Thị giác Máy tính & Đấu trí Toán THPT chuẩn BGD 2025",
+  "author": "Lớp Học Số",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/JCodesMore/ai-website-cloner-template.git"
-  },
-  "homepage": "https://khaothiso.vn",
-  "bugs": {
-    "url": "https://github.com/JCodesMore/ai-website-cloner-template/issues"
-  },
-  "keywords": [
-    "claude-code",
-    "website-clone",
-    "reverse-engineering",
-    "nextjs",
-    "ai",
-    "template",
-    "tailwindcss",
-    "shadcn-ui"
-  ],
   "engines": {
-    "node": ">=24"
+    "node": ">=20"
   },
   "scripts": {
     "dev": "next dev",

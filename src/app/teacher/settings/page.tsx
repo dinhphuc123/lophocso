@@ -18,7 +18,9 @@ import {
   Eye, 
   EyeOff, 
   AlertCircle,
-  RefreshCw
+  RefreshCw,
+  Sparkles,
+  Trash2
 } from "lucide-react";
 
 export default function TeacherSettingsPage() {
@@ -44,6 +46,14 @@ export default function TeacherSettingsPage() {
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
 
+  // Gemini AI Key state
+  const [geminiApiKey, setGeminiApiKey] = useState("");
+  const [hasGeminiKey, setHasGeminiKey] = useState(false);
+  const [maskedGeminiKey, setMaskedGeminiKey] = useState<string | null>(null);
+  const [geminiKeySource, setGeminiKeySource] = useState<string | null>(null);
+  const [geminiSaving, setGeminiSaving] = useState(false);
+  const [geminiMessage, setGeminiMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
   // Logout state
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -56,11 +66,66 @@ export default function TeacherSettingsPage() {
           setSchool(data.profile.school || "");
           setSubject(data.profile.subject || "Toán học");
           setEmail(data.profile.email || "");
+          setHasGeminiKey(Boolean(data.profile.hasGeminiKey));
+          setMaskedGeminiKey(data.profile.maskedGeminiKey || null);
+          setGeminiKeySource(data.profile.geminiKeySource || null);
         }
       })
       .catch(() => {})
       .finally(() => setProfileLoading(false));
   }, []);
+
+  const handleSaveGeminiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGeminiSaving(true);
+    setGeminiMessage(null);
+    try {
+      const res = await fetch("/api/teacher/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ geminiApiKey: geminiApiKey.trim() }),
+      });
+      const data = await res.json();
+      if (data.success && data.profile) {
+        setHasGeminiKey(Boolean(data.profile.hasGeminiKey));
+        setMaskedGeminiKey(data.profile.maskedGeminiKey || null);
+        setGeminiKeySource(data.profile.geminiKeySource || null);
+        setGeminiApiKey("");
+        setGeminiMessage({
+          type: "ok",
+          text: "Đã mã hóa AES-256-GCM và lưu Gemini API Key thành công!",
+        });
+      } else {
+        setGeminiMessage({ type: "err", text: data.error || "Không thể lưu khóa AI" });
+      }
+    } catch {
+      setGeminiMessage({ type: "err", text: "Lỗi kết nối máy chủ" });
+    } finally {
+      setGeminiSaving(false);
+    }
+  };
+
+  const handleClearGeminiKey = async () => {
+    if (!confirm("Xóa khóa Gemini API đã lưu khỏi hồ sơ giáo viên?")) return;
+    setGeminiSaving(true);
+    setGeminiMessage(null);
+    try {
+      const res = await fetch("/api/teacher/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearGeminiKey: true }),
+      });
+      const data = await res.json();
+      if (data.success && data.profile) {
+        setHasGeminiKey(Boolean(data.profile.hasGeminiKey));
+        setMaskedGeminiKey(data.profile.maskedGeminiKey || null);
+        setGeminiKeySource(data.profile.geminiKeySource || null);
+        setGeminiMessage({ type: "ok", text: "Đã xóa khóa Gemini cá nhân." });
+      }
+    } finally {
+      setGeminiSaving(false);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -358,6 +423,89 @@ export default function TeacherSettingsPage() {
               >
                 <KeyRound className="w-4 h-4" />
                 <span>{pwSaving ? "Đang cập nhật..." : "Cập nhật Mật khẩu"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* 2.5 Gemini AI Assistant Key (AES-256-GCM Encrypted) */}
+        <div className="p-6 rounded-2xl border border-border bg-card space-y-5 shadow-xs">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 flex items-center justify-center">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-foreground">Trợ lý Trí tuệ Nhân tạo (Gemini 2.5 Flash)</h3>
+                <p className="text-xs text-muted-foreground">
+                  Dùng khóa miễn phí từ Google AI Studio để tự động giải chi tiết [HDG] và sinh câu tương tự thay số
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                hasGeminiKey
+                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {hasGeminiKey ? `Đã bật (${maskedGeminiKey})` : "Chưa cấu hình"}
+            </span>
+          </div>
+
+          {geminiMessage && (
+            <div
+              className={`p-3.5 rounded-xl text-xs flex items-center gap-2 ${
+                geminiMessage.type === "ok"
+                  ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+              }`}
+            >
+              {geminiMessage.type === "ok" ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{geminiMessage.text}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveGeminiKey} className="space-y-3 text-xs">
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">
+                Khóa Gemini API Key {geminiKeySource === "env" ? "(Đang dùng từ biến môi trường Server)" : ""}
+              </label>
+              <input
+                type="password"
+                value={geminiApiKey}
+                onChange={(e) => setGeminiApiKey(e.target.value)}
+                placeholder="Dán mã AIzaSy... từ aistudio.google.com/apikey"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-foreground font-mono text-xs focus:ring-2 focus:ring-indigo-500"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Khóa được mã hóa chuẩn quân sự AES-256-GCM trên Server trước khi lưu vào Supabase, tuyệt đối không bao giờ lộ ra trình duyệt học sinh.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              {geminiKeySource === "profile" && (
+                <button
+                  type="button"
+                  disabled={geminiSaving}
+                  onClick={handleClearGeminiKey}
+                  className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa khóa</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={geminiSaving || !geminiApiKey.trim()}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{geminiSaving ? "Đang mã hóa..." : "Lưu khóa Gemini AI"}</span>
               </button>
             </div>
           </form>

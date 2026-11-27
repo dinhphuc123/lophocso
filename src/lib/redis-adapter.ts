@@ -32,13 +32,21 @@ export function mergeRooms(cur: GameRoom | undefined, incoming: GameRoom): GameR
     }
     const curQ = curP.lastAnswer?.questionIndex ?? -1;
     const incQ = incP.lastAnswer?.questionIndex ?? -1;
-    const newer = curQ > incQ ? curP : incP;
+    const curAnsweredCount = curP.answeredCount ?? 0;
+    const incAnsweredCount = incP.answeredCount ?? 0;
+    const newer = incQ > curQ || (incQ === curQ && incAnsweredCount >= curAnsweredCount) ? incP : curP;
     mergedPlayers[pid] = {
       ...newer,
-      score: Math.max(curP.score ?? 0, incP.score ?? 0),
+      score: incP.lastEventAt && (!curP.lastEventAt || incP.lastEventAt >= curP.lastEventAt)
+        ? incP.score
+        : Math.max(curP.score ?? 0, incP.score ?? 0),
       correctCount: Math.max(curP.correctCount ?? 0, incP.correctCount ?? 0),
+      answeredCount: Math.max(curAnsweredCount, incAnsweredCount),
       crops: Math.max(curP.crops ?? 0, incP.crops ?? 0),
-      lives: Math.min(curP.lives ?? 3, incP.lives ?? 3),
+      lives:
+        incoming.lastRescuedAt && (!cur.lastRescuedAt || incoming.lastRescuedAt > cur.lastRescuedAt)
+          ? incP.lives
+          : Math.min(curP.lives ?? 3, incP.lives ?? 3),
     };
   }
 
@@ -49,7 +57,7 @@ export function mergeRooms(cur: GameRoom | undefined, incoming: GameRoom): GameR
   };
   const newerRoom = stateRank(cur) > stateRank(incoming) ? cur : incoming;
   const maxBossHp = Math.max(cur.maxBossHp || 500, incoming.maxBossHp || 500);
-  const totalDamage = Object.values(mergedPlayers).reduce((sum, p) => sum + (p.score || 0), 0);
+  const totalDamage = Object.values(mergedPlayers).reduce((sum, p) => sum + Math.max(0, p.score || 0), 0);
   const bossHp =
     newerRoom.mode === "arena" && newerRoom.state !== "lobby"
       ? Math.max(0, Math.min(cur.bossHp ?? maxBossHp, incoming.bossHp ?? maxBossHp, maxBossHp - totalDamage))
@@ -144,31 +152,12 @@ export class UpstashRoomAdapter implements GameRoomAdapter {
     }
   }
 
-  /**
-   * Atomic player-score merge via Lua EVAL.
-   *
-   * Instead of blindly overwriting the entire room JSON (which causes lost
-   * updates when 35 students hit different Lambda instances simultaneously),
-   * we:
-   *   1. GET the current room from Redis inside a Lua script (atomic).
-   *   2. Merge only the submitting player's data from `room` into the stored
-   *      copy — so a stale Lambda never overwrites a newer player's answer.
-   *   3. Also merge top-level mutable fields: bossHp, state, winner.
-   *   4. SET the merged result back atomically in the same Lua script.
-   *
-   * For non-player mutations (state changes, start/next/reveal/end) the
-   * teacher-issued control calls don't race each other, so a plain SET is
-   * fine — but we still always call mergedSave so the code path is uniform.
-   */
   async save(room: GameRoom): Promise<void> {
-    // Always keep memory fallback in sync for subscribe() / local pub-sub.
     await this.memoryFallback.save(room);
     try {
       const key = `dethiso:room:${room.pin}`;
       const roomJson = JSON.stringify(room);
 
-      // Lua script: load stored room, merge players + scalar fields, save back.
-      // KEYS[1] = key, ARGV[1] = new room JSON, ARGV[2] = TTL seconds
       const luaScript = `
 local stored = redis.call('GET', KEYS[1])
 if stored == false then
@@ -182,19 +171,22 @@ if not ok then
 end
 local ok2, incoming = pcall(cjson.decode, ARGV[1])
 if not ok2 then return 'BAD_JSON' end
--- Safely initialize players table
 if type(cur.players) ~= 'table' then cur.players = {} end
--- Merge each player from incoming into cur (add new players, update existing)
 if type(incoming.players) == 'table' then
   for pid, pdata in pairs(incoming.players) do
     cur.players[pid] = pdata
   end
 end
--- Merge scalar mutable fields (state machine + boss HP)
 cur.state = incoming.state
 if incoming.bossHp ~= nil then cur.bossHp = incoming.bossHp end
 if incoming.maxBossHp ~= nil then cur.maxBossHp = incoming.maxBossHp end
 if incoming.winner ~= nil then cur.winner = incoming.winner end
+if incoming.timeLimitSec ~= nil then cur.timeLimitSec = incoming.timeLimitSec end
+if incoming.bonusTimeMs ~= nil then cur.bonusTimeMs = incoming.bonusTimeMs end
+if incoming.isPaused ~= nil then cur.isPaused = incoming.isPaused end
+if incoming.pausedRemainingMs ~= nil then cur.pausedRemainingMs = incoming.pausedRemainingMs end
+if incoming.lastRescuedAt ~= nil then cur.lastRescuedAt = incoming.lastRescuedAt end
+if incoming.mysteryBoxes ~= nil then cur.mysteryBoxes = incoming.mysteryBoxes end
 cur.currentQuestionIndex = incoming.currentQuestionIndex
 cur.questionStartedAt = incoming.questionStartedAt
 redis.call('SET', KEYS[1], cjson.encode(cur), 'EX', tonumber(ARGV[2]))
@@ -203,7 +195,7 @@ return 'MERGED'
 
       await this.command("EVAL", luaScript, 1, key, roomJson, String(ROOM_TTL_SEC));
     } catch {
-      // Lua not available or network failure — memory fallback already saved.
+      // memory fallback already saved
     }
   }
 
@@ -243,7 +235,6 @@ export class TcpRedisAdapter implements GameRoomAdapter {
     this.memoryFallback = new MemoryRoomAdapter();
   }
 
-  /** Minimal RESP command execution via native socket */
   private execute(commandArgs: string[]): Promise<string | null> {
     return new Promise((resolve, reject) => {
       try {
@@ -262,14 +253,12 @@ export class TcpRedisAdapter implements GameRoomAdapter {
         let buffer = "";
         socket.on("data", (chunk) => {
           buffer += chunk.toString("utf-8");
-          // Simple RESP termination check
           if (buffer.endsWith("\r\n")) {
             socket.end();
           }
         });
 
         socket.on("end", () => {
-          // Parse RESP bulk string or simple string
           if (buffer.startsWith("$-1")) {
             resolve(null);
           } else if (buffer.startsWith("$")) {
@@ -352,7 +341,7 @@ export class TcpRedisAdapter implements GameRoomAdapter {
 }
 
 // -------------------------------------------------------------
-// 4. SUPABASE ADAPTER (Zero-extra-infra Vercel persistence via existing 'exams' table)
+// 4. SUPABASE ADAPTER (Dedicated `public.game_rooms` table)
 // -------------------------------------------------------------
 export class SupabaseRoomAdapter implements GameRoomAdapter {
   readonly name = "supabase";
@@ -362,8 +351,16 @@ export class SupabaseRoomAdapter implements GameRoomAdapter {
     this.memoryFallback = new MemoryRoomAdapter();
   }
 
-  private extractRoom(data: Record<string, unknown> | null): GameRoom | undefined {
+  private extractRoomFromRow(data: Record<string, unknown> | null): GameRoom | undefined {
     if (!data) return undefined;
+    // Prefer dedicated room_data JSONB column
+    if (data.room_data && typeof data.room_data === "object" && "pin" in data.room_data) {
+      const r = data.room_data as GameRoom;
+      if (r.createdAt && Date.now() - r.createdAt > ROOM_TTL_MS) return undefined;
+      r.players = r.players || {};
+      return r;
+    }
+    // Fallback when stored inside questions[0] of game_rooms
     if (Array.isArray(data.questions) && data.questions.length > 0) {
       const first = data.questions[0];
       if (first && typeof first === "object" && "pin" in first && "questions" in first) {
@@ -371,18 +368,6 @@ export class SupabaseRoomAdapter implements GameRoomAdapter {
         if (r.createdAt && Date.now() - r.createdAt > ROOM_TTL_MS) return undefined;
         r.players = r.players || {};
         return r;
-      }
-    }
-    if (typeof data.description === "string" && data.description.startsWith("{")) {
-      try {
-        const r = JSON.parse(data.description) as GameRoom;
-        if (r && r.pin) {
-          if (r.createdAt && Date.now() - r.createdAt > ROOM_TTL_MS) return undefined;
-          r.players = r.players || {};
-          return r;
-        }
-      } catch {
-        // ignore malformed JSON
       }
     }
     return undefined;
@@ -393,12 +378,12 @@ export class SupabaseRoomAdapter implements GameRoomAdapter {
     if (!supabase) return this.memoryFallback.get(pin);
     try {
       const { data, error } = await supabase
-        .from("exams")
-        .select("questions, description")
-        .eq("id", `__room__${pin}`)
+        .from("game_rooms")
+        .select("*")
+        .eq("pin", pin)
         .maybeSingle();
       if (!error && data) {
-        const remote = this.extractRoom(data as Record<string, unknown>);
+        const remote = this.extractRoomFromRow(data as Record<string, unknown>);
         if (remote) {
           const local = await this.memoryFallback.get(pin);
           const merged = mergeRooms(local, remote);
@@ -422,36 +407,48 @@ export class SupabaseRoomAdapter implements GameRoomAdapter {
 
     try {
       const { data } = await supabase
-        .from("exams")
-        .select("questions, description")
-        .eq("id", `__room__${room.pin}`)
+        .from("game_rooms")
+        .select("*")
+        .eq("pin", room.pin)
         .maybeSingle();
-      const remoteCur = this.extractRoom((data as Record<string, unknown>) || null);
+      const remoteCur = this.extractRoomFromRow((data as Record<string, unknown>) || null);
       if (remoteCur) {
         merged = mergeRooms(remoteCur, merged);
         await this.memoryFallback.save(merged);
       }
 
-      const record = {
-        id: `__room__${merged.pin}`,
-        title: `[ROOM] ${merged.examTitle}`,
-        subject: "GAME_ROOM",
-        grade: "12",
-        status: "open",
-        duration: merged.timeLimitSec,
-        total_questions: merged.totalQuestions,
+      const nowIso = new Date().toISOString();
+      const createdIso = new Date(merged.createdAt || Date.now()).toISOString();
+      const fullRecord = {
+        pin: merged.pin,
+        mode: merged.mode,
+        exam_id: merged.examId.startsWith("preset-") ? null : merged.examId,
+        state: merged.state,
+        current_question_index: merged.currentQuestionIndex,
+        room_data: merged,
         questions: [merged],
-        created_at: new Date(merged.createdAt || Date.now()).toISOString(),
+        players: merged.players,
+        created_at: createdIso,
+        updated_at: nowIso,
       };
-      const { error: upsertErr } = await supabase.from("exams").upsert(record);
-      if (upsertErr) {
-        console.error("[SupabaseRoomAdapter] upsert error:", upsertErr.message);
+      const res1 = await supabase.from("game_rooms").upsert(fullRecord);
+      if (res1.error) {
+        // Fallback if `room_data` column has not been migrated yet on `game_rooms`
+        await supabase.from("game_rooms").upsert({
+          pin: merged.pin,
+          mode: merged.mode,
+          state: merged.state,
+          current_question_index: merged.currentQuestionIndex,
+          questions: [merged],
+          players: merged.players,
+          created_at: createdIso,
+          updated_at: nowIso,
+        });
       }
 
-      // Asynchronously purge stale rooms older than 6 hours when creating a fresh room
       if (merged.state === "lobby" && Object.keys(merged.players).length === 0) {
         const cutoff = new Date(Date.now() - ROOM_TTL_MS).toISOString();
-        void supabase.from("exams").delete().like("id", "__room__%").lt("created_at", cutoff);
+        void supabase.from("game_rooms").delete().lt("created_at", cutoff);
       }
     } catch {
       // memory fallback already saved
@@ -463,7 +460,7 @@ export class SupabaseRoomAdapter implements GameRoomAdapter {
     const supabase = getSupabase();
     if (!supabase) return;
     try {
-      await supabase.from("exams").delete().eq("id", `__room__${pin}`);
+      await supabase.from("game_rooms").delete().eq("pin", pin);
     } catch {
       // ignore
     }

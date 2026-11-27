@@ -2,25 +2,23 @@
 
 import { useState, useEffect, useRef, use } from "react";
 import Link from "next/link";
-import { 
-  Camera, 
-  ArrowLeft, 
-  RefreshCw, 
-  CheckCircle2, 
-  Send, 
-  Zap, 
-  AlertCircle,
-  Eye,
-  Sliders
+import {
+  Camera,
+  ArrowLeft,
+  Send,
+  Users,
 } from "lucide-react";
 import { RoomView } from "@/lib/game-store";
-import { decodeRgbaPatchTo6x6, matchCardMatrix } from "@/lib/card-scanner";
+import { detectCardsInFrame } from "@/lib/card-scanner";
+import { ClassRoom } from "@/lib/types";
+import { formatSttSbd } from "@/lib/roster";
 
 export default function MobileScannerPage({ params }: { params: Promise<{ pin: string }> }) {
   const { pin } = use(params);
 
   const [room, setRoom] = useState<RoomView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [classes, setClasses] = useState<ClassRoom[]>([]);
+  const [selectedClassName, setSelectedClassName] = useState<string>("");
   const [cameraActive, setCameraActive] = useState(false);
   const [scannedStudents, setScannedStudents] = useState<Record<number, "A" | "B" | "C" | "D">>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -29,7 +27,6 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Poll or fetch initial room state
   const fetchRoom = async () => {
     try {
       const res = await fetch(`/api/games/rooms/${pin}`);
@@ -39,18 +36,40 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
       }
     } catch {
       // ignore
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchRoom();
+    fetch("/api/classes")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.classes) && d.classes.length > 0) {
+          setClasses(d.classes);
+          setSelectedClassName(d.classes[0].name);
+        }
+      })
+      .catch(() => {});
     const interval = setInterval(fetchRoom, 2000);
     return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin]);
 
-  // Start Camera
+  const activeClass =
+    classes.find(
+      (c) => c.name.toLowerCase() === (room?.className || selectedClassName || "").toLowerCase()
+    ) ||
+    classes.find((c) => c.name === selectedClassName) ||
+    null;
+
+  const getStudentDisplayName = (stt: number): string => {
+    const r = activeClass?.roster?.find((x) => x.stt === stt);
+    if (r) return r.name;
+    const byIdx = activeClass?.students?.[stt - 1];
+    if (byIdx) return byIdx;
+    return `HS ${formatSttSbd(stt)}`;
+  };
+
   const startCamera = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -62,7 +81,7 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
         videoRef.current.play();
         setCameraActive(true);
       }
-    } catch (err) {
+    } catch {
       alert("Không thể mở camera điện thoại. Vui lòng cấp quyền truy cập Camera cho trình duyệt!");
     }
   };
@@ -80,7 +99,7 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
     return () => stopCamera();
   }, []);
 
-  // Real-time optical scanner loop on live video frame (samples central ROI every 500ms)
+  // Multi-card optical scanner loop across full frame every 350ms
   useEffect(() => {
     if (!cameraActive) return;
     const timer = setInterval(() => {
@@ -91,31 +110,36 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
       const vh = video.videoHeight;
       if (!vw || !vh) return;
 
-      const patchSize = Math.min(vw, vh) * 0.5;
-      const sx = Math.floor((vw - patchSize) / 2);
-      const sy = Math.floor((vh - patchSize) / 2);
-      canvas.width = 120;
-      canvas.height = 120;
+      const targetW = 640;
+      const targetH = Math.max(360, Math.round((vh / vw) * targetW));
+      canvas.width = targetW;
+      canvas.height = targetH;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      ctx.drawImage(video, sx, sy, patchSize, patchSize, 0, 0, 120, 120);
-      const imgData = ctx.getImageData(0, 0, 120, 120);
-      const grid6x6 = decodeRgbaPatchTo6x6(imgData.data, 120, 120);
-      const decoded = matchCardMatrix(grid6x6);
-      if (decoded) {
-        setScannedStudents((prev) => ({
-          ...prev,
-          [decoded.studentId]: decoded.choice,
-        }));
-        setStatusMessage(`🎯 Đã quét thẻ #HS ${decoded.studentId} → Chọn ${decoded.choice}`);
+      ctx.drawImage(video, 0, 0, vw, vh, 0, 0, targetW, targetH);
+      const imgData = ctx.getImageData(0, 0, targetW, targetH);
+      const hits = detectCardsInFrame(imgData.data, targetW, targetH);
+
+      if (hits.length > 0) {
+        setScannedStudents((prev) => {
+          const next = { ...prev };
+          for (const h of hits) {
+            next[h.studentId] = h.choice;
+          }
+          return next;
+        });
+        const preview = hits
+          .slice(0, 3)
+          .map((h) => `#${formatSttSbd(h.studentId)}→${h.choice}`)
+          .join(", ");
+        setStatusMessage(`🎯 Vừa quét ${hits.length} thẻ cùng lúc: ${preview}`);
       }
-    }, 500);
+    }, 350);
 
     return () => clearInterval(timer);
   }, [cameraActive]);
 
-  // Clear scanned students whenever room advances to next question
   const prevQIndex = useRef<number | null>(null);
   useEffect(() => {
     if (room && prevQIndex.current !== null && prevQIndex.current !== room.currentQuestionIndex) {
@@ -125,26 +149,24 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
     if (room) {
       prevQIndex.current = room.currentQuestionIndex;
     }
-  }, [room?.currentQuestionIndex]);
+  }, [room]);
 
-  // Submit recognized student answers into the active game room
   const sendAnswersToSlide = async () => {
     if (!room || Object.keys(scannedStudents).length === 0) return;
     setIsSubmitting(true);
-    setStatusMessage("Đang đồng bộ kết quả lên Slide trình chiếu...");
+    setStatusMessage("Đang đồng bộ kết quả cả lớp lên Tivi...");
 
     try {
       const entries = Object.entries(scannedStudents);
       const qIdx = room.currentQuestionIndex;
 
-      // Parallelize joins and submissions for instant sync (avoid 70x sequential fetch delays)
       await Promise.all(
         entries.map(async ([idStr, ans]) => {
-          const studentId = Number(idStr);
-          const playerName = `HS ${studentId.toString().padStart(2, "0")}`;
-          const playerId = `card_p_${studentId}`;
+          const studentStt = Number(idStr);
+          const studentName = getStudentDisplayName(studentStt);
+          const playerName = `#${formatSttSbd(studentStt)} ${studentName}`;
+          const playerId = `card_p_${studentStt}`;
 
-          // 1. Join student into room if not already in
           await fetch(`/api/games/rooms/${pin}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -152,10 +174,11 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
               action: "join",
               playerId,
               playerName,
+              studentStt,
+              className: activeClass?.name || room.className || "",
             }),
           });
 
-          // 2. Submit answer
           await fetch(`/api/games/rooms/${pin}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -169,7 +192,7 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
         })
       );
 
-      setStatusMessage("✅ Kết quả đã hiện lên màn hình Slide thành công!");
+      setStatusMessage(`✅ Đã đồng bộ ${entries.length} học sinh lên Tivi thành công!`);
       await fetchRoom();
     } catch {
       setStatusMessage("❌ Có lỗi khi gửi kết quả. Vui lòng thử lại!");
@@ -179,11 +202,10 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
     }
   };
 
-  const currentQ = room?.question;
+  const totalRosterCount = activeClass?.students?.length || 0;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col max-w-lg mx-auto">
-      {/* Top Header */}
       <header className="p-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between sticky top-0 z-30">
         <Link
           href={`/teacher/games/host/${pin}`}
@@ -193,15 +215,26 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
           <span>Về màn hình Host</span>
         </Link>
         <div className="flex items-center gap-2">
+          {classes.length > 0 && (
+            <select
+              value={activeClass?.name || selectedClassName}
+              onChange={(e) => setSelectedClassName(e.target.value)}
+              className="px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.name}>
+                  Lớp {c.name}
+                </option>
+              ))}
+            </select>
+          )}
           <span className="text-xs px-2.5 py-1 rounded-full bg-blue-900/60 text-blue-300 font-mono font-bold border border-blue-700">
             PIN: {pin}
           </span>
         </div>
       </header>
 
-      {/* Main Scanner Body */}
       <main className="flex-1 p-4 space-y-4 flex flex-col">
-        {/* Room Info Bar */}
         <div className="p-3 bg-slate-900/80 rounded-2xl border border-slate-800 flex items-center justify-between text-xs">
           <div>
             <div className="text-slate-400 font-medium">Câu hỏi hiện tại:</div>
@@ -210,9 +243,10 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
             </div>
           </div>
           <div className="text-right">
-            <div className="text-slate-400 font-medium">Trạng thái:</div>
-            <div className="font-bold text-emerald-400 uppercase tracking-wider">
-              {room?.state === "question" ? "Đang nhận bài" : room?.state || "Chờ"}
+            <div className="text-slate-400 font-medium">Đã quét / Sĩ số:</div>
+            <div className="font-bold text-emerald-400">
+              {Object.keys(scannedStudents).length}
+              {totalRosterCount > 0 ? ` / ${totalRosterCount} HS` : " thẻ"}
             </div>
           </div>
         </div>
@@ -231,49 +265,43 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
             <div className="text-center p-6 space-y-3">
               <Camera className="w-12 h-12 text-slate-500 mx-auto" />
               <div className="text-xs text-slate-400">
-                Nhấn Bật Camera để quét thẻ học sinh giơ trong lớp
+                Quét đồng thời toàn bộ thẻ Plickers 1..50 trong khung hình camera
               </div>
               <button
                 onClick={startCamera}
                 className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md cursor-pointer transition"
               >
-                Bật Camera Quét Thẻ
+                Bật Camera Đa Thẻ (50 Mã)
               </button>
             </div>
           )}
 
-          {/* Scanner Overlay HUD */}
           {cameraActive && (
             <>
-              <div className="absolute inset-0 pointer-events-none border border-emerald-500/30 m-4 rounded-xl flex items-center justify-center">
-                <div className="w-48 h-48 border-2 border-dashed border-emerald-400/60 rounded-lg flex items-center justify-center">
-                  <span className="text-[10px] text-emerald-300 font-mono bg-black/60 px-2 py-0.5 rounded">
-                    Quét cả lớp
-                  </span>
-                </div>
+              <div className="absolute inset-0 pointer-events-none border-2 border-dashed border-emerald-400/50 m-3 rounded-xl flex items-end justify-center pb-2">
+                <span className="text-[10px] text-emerald-300 font-mono bg-black/70 px-2.5 py-0.5 rounded">
+                  Đưa camera quét ngang qua lớp — nhận nhiều thẻ cùng lúc
+                </span>
               </div>
               <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md px-2.5 py-1 rounded-full text-[11px] font-semibold text-emerald-400 flex items-center gap-1.5 border border-emerald-500/40">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Live Vision AI</span>
+                <span>Multi-ArUco 50 Live</span>
               </div>
             </>
           )}
         </div>
 
-        {/* Action Buttons */}
-        <div className="grid grid-cols-1 gap-2">
-          <button
-            onClick={sendAnswersToSlide}
-            disabled={isSubmitting || Object.keys(scannedStudents).length === 0}
-            className="py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 shadow cursor-pointer transition"
-          >
-            <Send className="w-4 h-4" />
-            <span>Hiện lên Slide ({Object.keys(scannedStudents).length})</span>
-          </button>
-        </div>
+        <button
+          onClick={sendAnswersToSlide}
+          disabled={isSubmitting || Object.keys(scannedStudents).length === 0}
+          className="py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 shadow cursor-pointer transition"
+        >
+          <Send className="w-4 h-4" />
+          <span>Đồng bộ lên Tivi ({Object.keys(scannedStudents).length} học sinh)</span>
+        </button>
 
         {statusMessage && (
-          <div className="p-3 bg-blue-950/80 border border-blue-800 rounded-xl text-center text-xs text-blue-200 font-semibold animate-fade-in">
+          <div className="p-3 bg-blue-950/80 border border-blue-800 rounded-xl text-center text-xs text-blue-200 font-semibold">
             {statusMessage}
           </div>
         )}
@@ -282,43 +310,49 @@ export default function MobileScannerPage({ params }: { params: Promise<{ pin: s
         <div className="flex-1 bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Thẻ đã nhận diện ({Object.keys(scannedStudents).length})</span>
+              <Users className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Danh sách đã nhận diện ({Object.keys(scannedStudents).length})</span>
             </h3>
             {Object.keys(scannedStudents).length > 0 && (
               <button
                 onClick={() => setScannedStudents({})}
-                className="text-[11px] text-slate-500 hover:text-slate-300 font-medium"
+                className="text-[11px] text-slate-500 hover:text-slate-300 font-medium cursor-pointer"
               >
-                Xóa lượt này
+                Làm mới lượt quét
               </button>
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto max-h-56 grid grid-cols-3 gap-2 pr-1">
-            {Object.entries(scannedStudents).map(([idStr, ans]) => (
-              <div
-                key={idStr}
-                className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between text-xs"
-              >
-                <span className="font-semibold text-slate-300">#HS {idStr}</span>
-                <span
-                  className={`w-6 h-6 rounded-lg font-bold flex items-center justify-center text-white ${
-                    ans === "A"
-                      ? "bg-red-600"
-                      : ans === "B"
-                      ? "bg-blue-600"
-                      : ans === "C"
-                      ? "bg-amber-600"
-                      : "bg-emerald-600"
-                  }`}
+          <div className="flex-1 overflow-y-auto max-h-60 grid grid-cols-2 gap-2 pr-1">
+            {Object.entries(scannedStudents).map(([idStr, ans]) => {
+              const stt = Number(idStr);
+              return (
+                <div
+                  key={idStr}
+                  className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-2 text-xs"
                 >
-                  {ans}
-                </span>
-              </div>
-            ))}
+                  <div className="truncate">
+                    <span className="font-mono font-bold text-blue-400">#{formatSttSbd(stt)}</span>{" "}
+                    <span className="font-semibold text-slate-200">{getStudentDisplayName(stt)}</span>
+                  </div>
+                  <span
+                    className={`w-6 h-6 rounded-lg font-bold flex items-center justify-center text-white shrink-0 ${
+                      ans === "A"
+                        ? "bg-red-600"
+                        : ans === "B"
+                        ? "bg-blue-600"
+                        : ans === "C"
+                        ? "bg-amber-600"
+                        : "bg-emerald-600"
+                    }`}
+                  >
+                    {ans}
+                  </span>
+                </div>
+              );
+            })}
             {Object.keys(scannedStudents).length === 0 && (
-              <div className="col-span-3 text-center py-8 text-xs text-slate-500">
+              <div className="col-span-2 text-center py-8 text-xs text-slate-500">
                 Chưa có thẻ nào được quét. Giơ camera điện thoại hướng về phía học sinh.
               </div>
             )}

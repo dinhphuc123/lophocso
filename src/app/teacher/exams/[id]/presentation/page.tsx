@@ -17,8 +17,6 @@ import {
   RotateCcw,
   Sparkles,
   HelpCircle,
-  ZoomIn,
-  ZoomOut,
   Download,
   BarChart2
 } from "lucide-react";

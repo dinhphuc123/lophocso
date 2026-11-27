@@ -60,6 +60,8 @@ export function QuestionFigures({
                 src={url}
                 alt={`Hình minh họa câu ${questionNumber} (${idx + 1})`}
                 className="max-h-72 object-contain"
+                width="100%"
+                style={{ minHeight: "80px" }}
               />
               <span className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-slate-900/75 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
                 <ZoomIn className="w-3.5 h-3.5" />

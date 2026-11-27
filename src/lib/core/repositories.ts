@@ -1,11 +1,20 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { Attempt, ClassRoom, DashboardStats, Exam, StudentSubmission } from "../types";
+import {
+  Attempt,
+  ClassRoom,
+  DashboardStats,
+  Exam,
+  GameLeaderboardEntry,
+  ScoreBandSummary,
+  StudentSubmission,
+} from "../types";
 
 export interface MemoryStoreState {
   exams: Exam[];
   submissions: StudentSubmission[];
   attempts: Attempt[];
   classes: ClassRoom[];
+  leaderboards: GameLeaderboardEntry[];
 }
 
 declare global {
@@ -16,14 +25,18 @@ declare global {
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 
-function getMemoryState(): MemoryStoreState {
+export function getMemoryState(): MemoryStoreState {
   if (!globalThis.__lophocsoMemStore) {
     globalThis.__lophocsoMemStore = {
       exams: [],
       submissions: [],
       attempts: [],
       classes: [],
+      leaderboards: [],
     };
+  }
+  if (!globalThis.__lophocsoMemStore.leaderboards) {
+    globalThis.__lophocsoMemStore.leaderboards = [];
   }
   return globalThis.__lophocsoMemStore;
 }
@@ -35,8 +48,41 @@ function getHotAttemptsMap(): Map<string, Attempt> {
   return globalThis.__activeExamAttempts;
 }
 
-function normalizeAttemptKey(name: string, cls: string): string {
-  return `${name.trim().toLowerCase().replace(/\s+/g, " ")}|${cls.trim().toLowerCase()}`;
+export function normalizeAttemptKey(name: string, cls: string, studentStt?: number): string {
+  const normCls = cls.trim().toLowerCase();
+  if (typeof studentStt === "number" && studentStt > 0 && normCls) {
+    return `stt:${studentStt}|${normCls}`;
+  }
+  return `${name.trim().toLowerCase().replace(/\s+/g, " ")}|${normCls}`;
+}
+
+export function computeScoreBands(subs: Pick<StudentSubmission, "score">[]): ScoreBandSummary {
+  let excellentCount = 0;
+  let goodCount = 0;
+  let passCount = 0;
+  let failCount = 0;
+
+  for (const s of subs) {
+    const sc = Number(s.score) || 0;
+    if (sc >= 8.0) excellentCount++;
+    else if (sc >= 6.5) goodCount++;
+    else if (sc >= 5.0) passCount++;
+    else failCount++;
+  }
+
+  const total = subs.length;
+  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+
+  return {
+    excellentCount,
+    goodCount,
+    passCount,
+    failCount,
+    excellentPercent: pct(excellentCount),
+    goodPercent: pct(goodCount),
+    passPercent: pct(passCount),
+    failPercent: pct(failCount),
+  };
 }
 
 export class ExamRepository {
@@ -81,6 +127,7 @@ export class ExamRepository {
       id: String(data.id),
       title: String(data.title),
       subject: String(data.subject || "Toán học"),
+      grade: data.grade ? String(data.grade) : undefined,
       targetClass,
       durationMinutes: Number(data.duration_minutes || data.duration) || 45,
       deadline: data.deadline ? String(data.deadline) : undefined,
@@ -112,28 +159,104 @@ export class ExamRepository {
   }
 }
 
+export interface AttemptMeta {
+  studentStt?: number;
+  examCode?: string;
+  tabSwitches?: number;
+}
+
 export class AttemptTracker {
-  start(examId: string, name: string, cls: string): { attempt: Attempt; resumed: boolean } | { error: "submitted" } {
+  constructor(private readonly getClient: () => SupabaseClient | null = () => null) {}
+
+  private mapRowToAttempt(row: Record<string, unknown>): Attempt {
+    const stt = typeof row.student_stt === "number" ? row.student_stt : undefined;
+    const name = String(row.student_name || "");
+    const cls = String(row.class_name || "");
+    return {
+      examId: String(row.exam_id),
+      key: normalizeAttemptKey(name, cls, stt),
+      studentStt: stt,
+      studentName: name,
+      studentClass: cls,
+      examCode: row.exam_code ? String(row.exam_code) : undefined,
+      startedAt: String(row.started_at || new Date().toISOString()),
+      lastActiveAt: row.last_active_at ? String(row.last_active_at) : undefined,
+      answeredCount: typeof row.answered_count === "number" ? row.answered_count : 0,
+      totalQuestions: typeof row.total_questions === "number" ? row.total_questions : undefined,
+      tabSwitches: typeof row.tab_switches === "number" ? row.tab_switches : 0,
+      submitted: Boolean(row.submitted),
+    };
+  }
+
+  private async persistAttemptToSupabase(attempt: Attempt): Promise<void> {
+    const supabase = this.getClient();
+    if (!supabase) return;
+    try {
+      await supabase.from("exam_attempts").upsert({
+        id: `${attempt.examId}:${attempt.key}`,
+        exam_id: attempt.examId,
+        class_name: attempt.studentClass,
+        student_stt: attempt.studentStt ?? null,
+        student_name: attempt.studentName,
+        exam_code: attempt.examCode || "101",
+        started_at: attempt.startedAt,
+        last_active_at: attempt.lastActiveAt || attempt.startedAt,
+        answered_count: attempt.answeredCount ?? 0,
+        total_questions: attempt.totalQuestions ?? 0,
+        tab_switches: attempt.tabSwitches ?? 0,
+        submitted: attempt.submitted,
+      });
+    } catch {
+      // graceful fallback if exam_attempts table is not yet created
+    }
+  }
+
+  start(
+    examId: string,
+    name: string,
+    cls: string,
+    meta: AttemptMeta = {}
+  ): { attempt: Attempt; resumed: boolean } | { error: "submitted" } {
     const store = getMemoryState();
-    const key = normalizeAttemptKey(name, cls);
+    const key = normalizeAttemptKey(name, cls, meta.studentStt);
+    const fallbackNameKey = normalizeAttemptKey(name, cls);
     const hotKey = `${examId}:${key}`;
     const hot = getHotAttemptsMap();
 
-    const found = store.attempts.find((a) => a.examId === examId && a.key === key);
+    // Check existing local submission as well
+    const alreadySubmittedInMem = store.submissions.some(
+      (s) =>
+        s.examId === examId &&
+        (normalizeAttemptKey(s.studentName, s.studentClass, s.studentStt) === key ||
+          normalizeAttemptKey(s.studentName, s.studentClass) === fallbackNameKey)
+    );
+    if (alreadySubmittedInMem) return { error: "submitted" };
+
+    const found = store.attempts.find(
+      (a) => a.examId === examId && (a.key === key || a.key === fallbackNameKey)
+    );
     if (found?.submitted) return { error: "submitted" };
     if (found) {
       found.lastActiveAt = new Date().toISOString();
+      if (meta.studentStt) found.studentStt = meta.studentStt;
+      if (meta.examCode) found.examCode = meta.examCode;
+      if (typeof meta.tabSwitches === "number") {
+        found.tabSwitches = Math.max(found.tabSwitches ?? 0, meta.tabSwitches);
+      }
       hot.set(hotKey, found);
       return { attempt: found, resumed: true };
     }
     const attempt: Attempt = {
       examId,
       key,
+      studentStt: meta.studentStt,
       studentName: name.trim(),
       studentClass: cls.trim(),
+      examCode: meta.examCode || "101",
       startedAt: new Date().toISOString(),
       lastActiveAt: new Date().toISOString(),
       answeredCount: 0,
+      tabSwitches: meta.tabSwitches ?? 0,
       submitted: false,
     };
     store.attempts.push(attempt);
@@ -141,40 +264,140 @@ export class AttemptTracker {
     return { attempt, resumed: false };
   }
 
+  async startWithSupabase(
+    examId: string,
+    name: string,
+    cls: string,
+    meta: AttemptMeta = {}
+  ): Promise<{ attempt: Attempt; resumed: boolean } | { error: "submitted" }> {
+    const key = normalizeAttemptKey(name, cls, meta.studentStt);
+    const supabase = this.getClient();
+
+    if (supabase) {
+      try {
+        // 1. Check existing submission in Supabase (serverless cold-start protection)
+        const hasSub = await this.hasSubmittedInSupabase(examId, name, cls, meta.studentStt);
+        if (hasSub) return { error: "submitted" };
+
+        // 2. Check existing attempt in Supabase
+        const { data } = await supabase
+          .from("exam_attempts")
+          .select("*")
+          .eq("id", `${examId}:${key}`)
+          .maybeSingle();
+
+        if (data) {
+          const remote = this.mapRowToAttempt(data as Record<string, unknown>);
+          if (remote.submitted) return { error: "submitted" };
+          remote.lastActiveAt = new Date().toISOString();
+          const store = getMemoryState();
+          const idx = store.attempts.findIndex((a) => a.examId === examId && a.key === remote.key);
+          if (idx >= 0) store.attempts[idx] = remote;
+          else store.attempts.push(remote);
+          getHotAttemptsMap().set(`${examId}:${remote.key}`, remote);
+          await this.persistAttemptToSupabase(remote);
+          return { attempt: remote, resumed: true };
+        }
+      } catch {
+        // fallback to memory
+      }
+    }
+
+    const res = this.start(examId, name, cls, meta);
+    if ("attempt" in res) {
+      await this.persistAttemptToSupabase(res.attempt);
+    }
+    return res;
+  }
+
+  async hasSubmittedInSupabase(
+    examId: string,
+    name: string,
+    cls: string,
+    studentStt?: number
+  ): Promise<boolean> {
+    const key = normalizeAttemptKey(name, cls, studentStt);
+    const nameKey = normalizeAttemptKey(name, cls);
+    const localMatch = getMemoryState().submissions.some(
+      (s) =>
+        s.examId === examId &&
+        (normalizeAttemptKey(s.studentName, s.studentClass, s.studentStt) === key ||
+          normalizeAttemptKey(s.studentName, s.studentClass) === nameKey)
+    );
+    if (localMatch) return true;
+
+    const supabase = this.getClient();
+    if (!supabase) return false;
+    try {
+      const { data } = await supabase
+        .from("submissions")
+        .select("student_name, class_name, student_stt")
+        .eq("exam_id", examId);
+      if (Array.isArray(data)) {
+        return data.some((row: Record<string, unknown>) => {
+          const rName = String(row.student_name || "");
+          const rCls = String(row.class_name || "");
+          const rStt = typeof row.student_stt === "number" ? row.student_stt : undefined;
+          return (
+            normalizeAttemptKey(rName, rCls, rStt) === key ||
+            normalizeAttemptKey(rName, rCls) === nameKey
+          );
+        });
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  }
+
   heartbeat(
     examId: string,
     name: string,
     cls: string,
     answeredCount?: number,
-    totalQuestions?: number
+    totalQuestions?: number,
+    meta: AttemptMeta = {}
   ): Attempt | undefined {
-    const key = normalizeAttemptKey(name, cls);
+    const key = normalizeAttemptKey(name, cls, meta.studentStt);
+    const fallbackNameKey = normalizeAttemptKey(name, cls);
     const hotKey = `${examId}:${key}`;
     const hot = getHotAttemptsMap();
 
     const store = getMemoryState();
-    let attempt = store.attempts.find((a) => a.examId === examId && a.key === key);
+    let attempt = store.attempts.find(
+      (a) => a.examId === examId && (a.key === key || a.key === fallbackNameKey)
+    );
     const nowIso = new Date().toISOString();
 
     if (attempt) {
       attempt.lastActiveAt = nowIso;
       if (typeof answeredCount === "number") attempt.answeredCount = answeredCount;
       if (typeof totalQuestions === "number") attempt.totalQuestions = totalQuestions;
+      if (typeof meta.studentStt === "number") attempt.studentStt = meta.studentStt;
+      if (typeof meta.tabSwitches === "number") {
+        attempt.tabSwitches = Math.max(attempt.tabSwitches ?? 0, meta.tabSwitches);
+      }
     } else {
-      attempt = hot.get(hotKey) || {
+      const prevHot = hot.get(hotKey);
+      attempt = {
         examId,
         key,
+        studentStt: meta.studentStt ?? prevHot?.studentStt,
         studentName: name.trim(),
         studentClass: cls.trim(),
-        startedAt: nowIso,
+        examCode: meta.examCode ?? prevHot?.examCode ?? "101",
+        startedAt: prevHot?.startedAt ?? nowIso,
         lastActiveAt: nowIso,
-        answeredCount,
-        totalQuestions,
+        answeredCount: answeredCount ?? prevHot?.answeredCount,
+        totalQuestions: totalQuestions ?? prevHot?.totalQuestions,
+        tabSwitches: Math.max(prevHot?.tabSwitches ?? 0, meta.tabSwitches ?? 0),
         submitted: false,
       };
+      store.attempts.push(attempt);
     }
 
-    hot.set(hotKey, { ...attempt, lastActiveAt: nowIso, answeredCount, totalQuestions });
+    hot.set(hotKey, { ...attempt });
+    void this.persistAttemptToSupabase(attempt);
     return attempt;
   }
 
@@ -198,16 +421,56 @@ export class AttemptTracker {
     });
   }
 
-  findOne(examId: string, name: string, cls: string): Attempt | undefined {
-    const key = normalizeAttemptKey(name, cls);
-    return getMemoryState().attempts.find((a) => a.examId === examId && a.key === key);
+  findOne(examId: string, name: string, cls: string, studentStt?: number): Attempt | undefined {
+    const key = normalizeAttemptKey(name, cls, studentStt);
+    const fallbackNameKey = normalizeAttemptKey(name, cls);
+    return getMemoryState().attempts.find(
+      (a) => a.examId === examId && (a.key === key || a.key === fallbackNameKey)
+    );
   }
 
-  markSubmitted(examId: string, name: string, cls: string): void {
-    const key = normalizeAttemptKey(name, cls);
-    const attempt = getMemoryState().attempts.find((a) => a.examId === examId && a.key === key);
-    if (attempt) attempt.submitted = true;
+  async findOneWithSupabase(
+    examId: string,
+    name: string,
+    cls: string,
+    studentStt?: number
+  ): Promise<Attempt | undefined> {
+    const local = this.findOne(examId, name, cls, studentStt);
+    if (local) return local;
+
+    const supabase = this.getClient();
+    if (!supabase) return undefined;
+
+    const key = normalizeAttemptKey(name, cls, studentStt);
+    try {
+      const { data } = await supabase
+        .from("exam_attempts")
+        .select("*")
+        .eq("id", `${examId}:${key}`)
+        .maybeSingle();
+      if (data) {
+        const remote = this.mapRowToAttempt(data as Record<string, unknown>);
+        getMemoryState().attempts.push(remote);
+        return remote;
+      }
+    } catch {
+      // ignore
+    }
+    return undefined;
+  }
+
+  markSubmitted(examId: string, name: string, cls: string, studentStt?: number): void {
+    const key = normalizeAttemptKey(name, cls, studentStt);
+    const fallbackNameKey = normalizeAttemptKey(name, cls);
+    const attempt = getMemoryState().attempts.find(
+      (a) => a.examId === examId && (a.key === key || a.key === fallbackNameKey)
+    );
+    if (attempt) {
+      attempt.submitted = true;
+      void this.persistAttemptToSupabase(attempt);
+    }
     getHotAttemptsMap().delete(`${examId}:${key}`);
+    getHotAttemptsMap().delete(`${examId}:${fallbackNameKey}`);
   }
 }
 
@@ -224,7 +487,12 @@ export class SubmissionRepository {
     const idx = store.submissions.findIndex((s) => s.id === submission.id);
     if (idx >= 0) store.submissions[idx] = submission;
     else store.submissions.unshift(submission);
-    this.attempts.markSubmitted(submission.examId, submission.studentName, submission.studentClass);
+    this.attempts.markSubmitted(
+      submission.examId,
+      submission.studentName,
+      submission.studentClass,
+      submission.studentStt
+    );
     return submission;
   }
 
@@ -268,10 +536,30 @@ export class DashboardAnalyticsService {
     private readonly attemptTracker: AttemptTracker
   ) {}
 
-  compute(customExams?: Exam[], customSubs?: StudentSubmission[]): DashboardStats {
+  compute(
+    customExams?: Exam[],
+    customSubs?: StudentSubmission[],
+    filterClass?: string,
+    filterExamId?: string
+  ): DashboardStats {
     const store = getMemoryState();
-    const exams = (customExams ?? store.exams).filter((e) => !e.id.startsWith("__room__"));
-    const subs = customSubs ?? store.submissions;
+    let exams = (customExams ?? store.exams).filter((e) => !e.id.startsWith("__room__"));
+    let subs = customSubs ?? store.submissions;
+
+    if (filterClass && filterClass !== "ALL") {
+      const targetCls = filterClass.trim().toLowerCase();
+      subs = subs.filter((s) => s.studentClass.trim().toLowerCase() === targetCls);
+      exams = exams.filter(
+        (e) =>
+          !e.targetClass ||
+          e.targetClass === "Toàn trường" ||
+          e.targetClass.trim().toLowerCase() === targetCls
+      );
+    }
+    if (filterExamId && filterExamId !== "ALL") {
+      subs = subs.filter((s) => s.examId === filterExamId);
+      exams = exams.filter((e) => e.id === filterExamId);
+    }
     const now = Date.now();
     const age = (s: StudentSubmission) => now - Date.parse(s.submittedAt);
 
@@ -279,8 +567,8 @@ export class DashboardAnalyticsService {
     const lastWeek = subs.filter((s) => age(s) >= 7 * DAY_MS && age(s) < 14 * DAY_MS).length;
     const change = lastWeek > 0 ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : thisWeek > 0 ? 100 : 0;
 
-    const pct = (n: number) => (subs.length > 0 ? Math.round((n / subs.length) * 100) : 0);
     const avg = subs.length > 0 ? Number((subs.reduce((a, s) => a + s.score, 0) / subs.length).toFixed(1)) : 0;
+    const scoreBands = computeScoreBands(subs);
 
     const days = Array.from({ length: 7 }, (_, i) => {
       const d = new Date(now - (6 - i) * DAY_MS);
@@ -321,13 +609,15 @@ export class DashboardAnalyticsService {
         typeof a.answeredCount === "number" && a.totalQuestions
           ? `${a.answeredCount}/${a.totalQuestions} câu`
           : `${elapsedMin}p`;
+      const warnTabs = (a.tabSwitches ?? 0) > 0;
       return {
         name: a.studentName,
         class: a.studentClass,
         exam: exam?.title || "Đề thi trực tuyến",
-        progress: `Đang làm (${answered})`,
+        progress: `Đang làm (${answered})${warnTabs ? ` · ⚠️ ${a.tabSwitches} lần rời tab` : ""}`,
         time: `${elapsedMin} phút trước`,
-        status: "active" as const,
+        tabSwitches: a.tabSwitches ?? 0,
+        status: warnTabs ? ("warning" as const) : ("active" as const),
       };
     });
 
@@ -339,16 +629,21 @@ export class DashboardAnalyticsService {
         exam: exam?.title || "Đề thi trực tuyến",
         progress: `${s.correctCount}/${s.totalQuestions} câu (${s.score}đ)`,
         time: "Vừa nộp bài",
+        tabSwitches: s.tabSwitches ?? 0,
         status: "submitted" as const,
       };
     });
 
     return {
+      totalSubmissionsCount: subs.length,
       weeklySubmissionsCount: thisWeek,
       weeklyChangePercent: change,
       averageScore: avg,
-      highScorePercent: pct(subs.filter((s) => s.score >= 8).length),
-      lowScorePercent: pct(subs.filter((s) => s.score < 5).length),
+      highScorePercent: scoreBands.excellentPercent,
+      goodScorePercent: scoreBands.goodPercent,
+      passScorePercent: scoreBands.passPercent,
+      lowScorePercent: scoreBands.failPercent,
+      scoreBands,
       activeStudentsNow: active,
       pendingGradingCount: subs.filter((s) => s.details.some((d) => d.needsManualGrade)).length,
       expiringExamsCount: exams.filter((e) => e.status === "open").length,
@@ -359,14 +654,14 @@ export class DashboardAnalyticsService {
     };
   }
 
-  async computeWithSupabase(): Promise<DashboardStats> {
+  async computeWithSupabase(filterClass?: string, filterExamId?: string): Promise<DashboardStats> {
     const supabase = this.getClient();
-    if (!supabase) return this.compute();
+    if (!supabase) return this.compute(undefined, undefined, filterClass, filterExamId);
 
     try {
       const [examsRes, subsRes] = await Promise.all([
         supabase.from("exams").select("*").order("created_at", { ascending: false }),
-        supabase.from("submissions").select("*").order("submitted_at", { ascending: false }).limit(500),
+        supabase.from("submissions").select("*").order("submitted_at", { ascending: false }).limit(1000),
       ]);
 
       const remoteExams: Exam[] = Array.isArray(examsRes.data)
@@ -379,8 +674,12 @@ export class DashboardAnalyticsService {
         ? subsRes.data.map((s: Record<string, unknown>) => ({
             id: String(s.id),
             examId: String(s.exam_id),
+            studentStt: typeof s.student_stt === "number" ? s.student_stt : undefined,
             studentName: String(s.student_name || "Học sinh"),
             studentClass: String(s.class_name || ""),
+            examCode: s.exam_code ? String(s.exam_code) : undefined,
+            tabSwitches: typeof s.tab_switches === "number" ? s.tab_switches : 0,
+            source: (s.source as StudentSubmission["source"]) || "online",
             score: Number(s.score) || 0,
             totalScore: Number(s.total_score) || 10,
             correctCount: Array.isArray(s.details)
@@ -395,11 +694,11 @@ export class DashboardAnalyticsService {
         : [];
 
       if (remoteExams.length > 0 || remoteSubs.length > 0) {
-        return this.compute(remoteExams, remoteSubs);
+        return this.compute(remoteExams, remoteSubs, filterClass, filterExamId);
       }
     } catch (err) {
       console.warn("[DashboardAnalyticsService] Supabase query failed, falling back to local:", err);
     }
-    return this.compute();
+    return this.compute(undefined, undefined, filterClass, filterExamId);
   }
 }

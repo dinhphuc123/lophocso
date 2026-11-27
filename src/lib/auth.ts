@@ -1,21 +1,23 @@
 import { NextResponse } from "next/server";
 
-// Single-teacher auth: one shared password (env TEACHER_PASSWORD) -> signed, expiring cookie.
-// shortcut: no per-user accounts/ownerId, upgrade to Auth.js + users table when several teachers share one deployment.
+// Single-teacher auth: signed, expiring HttpOnly cookie backed by HMAC-SHA256.
 export const AUTH_COOKIE = "ds_teacher";
 const TTL_MS = 12 * 60 * 60 * 1000;
 const enc = new TextEncoder();
 
 export function teacherPassword(): string | undefined {
   if (process.env.TEACHER_PASSWORD) return process.env.TEACHER_PASSWORD;
-  return process.env.NODE_ENV === "production" ? undefined : "giaovien";
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEFAULT_PASSWORD !== "true") {
+    return undefined;
+  }
+  return "giaovien";
 }
 
-function secret(): string {
-  return process.env.AUTH_SECRET || teacherPassword() || "dev-only-secret";
+export function getAuthSecret(): string {
+  return process.env.AUTH_SECRET || process.env.TEACHER_PASSWORD || "lophocso-dev-only-secret-2026";
 }
 
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -23,9 +25,17 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 async function hmac(msg: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(getAuthSecret()),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(msg));
-  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 export function checkPassword(input: string): boolean {

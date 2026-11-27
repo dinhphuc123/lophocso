@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { 
   LayoutDashboard, 
   FileText, 
@@ -15,7 +15,8 @@ import {
   LogOut,
   Presentation,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Library
 } from "lucide-react";
 
 interface TeacherSidebarProps {
@@ -40,6 +41,7 @@ export function TeacherSidebar({
   onToggleAutoHide,
 }: TeacherSidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [hovered, setHovered] = useState(false);
 
   const isCollapsed = autoHide && !hovered && !isOpen;
@@ -47,6 +49,7 @@ export function TeacherSidebar({
   const mainNav: NavItem[] = [
     { name: "Tổng quan", href: "/teacher/dashboard", icon: LayoutDashboard },
     { name: "Đề thi của tôi", href: "/teacher/exams", icon: FileText },
+    { name: "Ngân hàng câu hỏi", href: "/teacher/question-bank", icon: Library, tag: "V1" },
     { name: "Trình chiếu Tivi", href: "/teacher/present", icon: Presentation, tag: "HOT" },
     { name: "Lớp học & Sổ điểm", href: "/teacher/classes", icon: Users },
     { name: "Chấm phiếu OMR", href: "/teacher/omr", icon: Camera },
@@ -225,9 +228,10 @@ export function TeacherSidebar({
             onClick={async () => {
               try {
                 await fetch("/api/auth/logout", { method: "POST" });
-                window.location.href = "/login";
+                router.push("/login");
+                router.refresh();
               } catch {
-                window.location.href = "/login";
+                router.push("/login");
               }
             }}
             className={`w-full flex items-center gap-3 py-2 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer text-left ${

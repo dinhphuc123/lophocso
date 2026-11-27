@@ -9,7 +9,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  const { studentName, studentClass, answeredCount, totalQuestions } = body;
+  const { studentName, studentClass, studentStt, answeredCount, totalQuestions, tabSwitches } = body;
 
   const name = typeof studentName === "string" ? studentName.trim().slice(0, 60) : "";
   if (!name) {
@@ -17,12 +17,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const cls = typeof studentClass === "string" ? studentClass.trim().slice(0, 20) : "";
+  const stt = typeof studentStt === "number" && studentStt > 0 ? Math.floor(studentStt) : undefined;
+  const tabs = typeof tabSwitches === "number" && tabSwitches >= 0 ? Math.floor(tabSwitches) : undefined;
+
   const attempt = recordHeartbeat(
     id,
     name,
     cls,
     typeof answeredCount === "number" ? answeredCount : undefined,
-    typeof totalQuestions === "number" ? totalQuestions : undefined
+    typeof totalQuestions === "number" ? totalQuestions : undefined,
+    { studentStt: stt, tabSwitches: tabs }
   );
 
   if (!attempt) {

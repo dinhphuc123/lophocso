@@ -9,19 +9,14 @@ import {
   Copy, 
   Trash2, 
   Clock, 
-  CheckSquare, 
   Gamepad2, 
   Printer, 
   TableProperties, 
-  Presentation,
   Send,
   Users,
   Calendar,
-  Shuffle,
-  Eye,
   X,
   CheckCircle2,
-  QrCode,
   Share2,
   Edit3,
   Activity
@@ -172,14 +167,16 @@ export default function ExamsListPage() {
     const deadlineText = shareData.deadline 
       ? new Date(shareData.deadline).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) 
       : "Không giới hạn";
+    const soloUrl = `${window.location.origin}/play/solo/${shareData.exam.id}`;
 
     const msg = `📢 BÀI KIỂM TRA TRỰC TUYẾN: ${shareData.exam.title.toUpperCase()}
 👥 Lớp: ${shareData.targetClass}
 ⏱ Thời gian làm bài: ${shareData.duration} phút
 ⏳ Hạn chót nộp bài: ${deadlineText}
-👉 Link làm bài trực tiếp: ${shareData.directUrl}
+👉 Link làm bài kiểm tra: ${shareData.directUrl}
+🎮 Link chơi Game Tự luyện 24/7 (đua Bảng Vàng + nhận Sao ĐGTX): ${soloUrl}
 
-(Học sinh bấm vào link trên điện thoại hoặc máy tính để bắt đầu làm bài. Chúc các em đạt điểm cao!)`;
+(Học sinh bấm vào link trên điện thoại hoặc máy tính để bắt đầu. Chúc các em đạt điểm cao!)`;
 
     navigator.clipboard.writeText(msg);
     setZaloCopied(true);

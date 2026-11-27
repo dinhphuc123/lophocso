@@ -2,7 +2,6 @@
 
 import { useState, useEffect, use } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { 
   ArrowLeft, 
   Save, 
@@ -13,14 +12,16 @@ import {
   ArrowDown, 
   CheckCircle2, 
   Clock, 
-  Users, 
   FileText,
   AlertCircle,
   Eye,
   EyeOff,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Wand2,
+  CopyPlus
 } from "lucide-react";
 import { Exam, Question, MultipleChoiceQuestion, TrueFalseQuestion, ShortAnswerQuestion } from "@/lib/types";
+import { applyBulkQuestionTimer, inferQuestionTimeSec } from "@/lib/question-timer";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures, getQuestionImageList } from "@/components/QuestionFigures";
 import { SqlFixModal } from "@/components/SqlFixModal";
@@ -38,7 +39,6 @@ function readImageFileAsDataUrl(file: File): Promise<string> {
 export default function ExamEditPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const examId = resolvedParams.id;
-  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -55,6 +55,7 @@ export default function ExamEditPage({ params }: { params: Promise<{ id: string 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [classes, setClasses] = useState<Array<{ id: string; name: string }>>([]);
   const [showMathPreview, setShowMathPreview] = useState(true);
+  const [aiBusyKey, setAiBusyKey] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -142,9 +143,62 @@ export default function ExamEditPage({ params }: { params: Promise<{ id: string 
   const updateQuestionLevel = (index: number, level: string) => {
     setQuestions((prev) => {
       const next = [...prev];
-      next[index] = { ...next[index], level };
+      next[index] = {
+        ...next[index],
+        level,
+        timeLimitSec: inferQuestionTimeSec({ type: next[index].type, level }),
+      };
       return next;
     });
+  };
+
+  const updateQuestionTimer = (index: number, sec: number) => {
+    setQuestions((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], timeLimitSec: Math.max(0, Math.min(600, Math.round(sec) || 0)) };
+      return next;
+    });
+  };
+
+  const handleAiAssist = async (qIdx: number, action: "solve_hdg" | "clone_similar") => {
+    const q = questions[qIdx];
+    if (!q) return;
+    setAiBusyKey(`${qIdx}:${action}`);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/ai/assist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, question: q }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setErrorMessage(data.error || "Không thể gọi Trợ lý AI");
+        return;
+      }
+      if (action === "solve_hdg" && data.result) {
+        setQuestions((prev) => {
+          const next = [...prev];
+          next[qIdx] = {
+            ...next[qIdx],
+            explanation: data.result.explanation,
+            level: data.result.level || next[qIdx].level,
+            topic: data.result.topic || next[qIdx].topic,
+          };
+          return next;
+        });
+      } else if (action === "clone_similar" && data.question) {
+        setQuestions((prev) => {
+          const next = [...prev];
+          next.splice(qIdx + 1, 0, data.question);
+          return next;
+        });
+      }
+    } catch {
+      setErrorMessage("Lỗi kết nối khi gọi Trợ lý Gemini AI");
+    } finally {
+      setAiBusyKey(null);
+    }
   };
 
   const updateQuestionPoints = (index: number, points: number) => {
@@ -511,7 +565,25 @@ export default function ExamEditPage({ params }: { params: Promise<{ id: string 
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Chia điểm nhanh:</span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">Thời gian câu (Game):</span>
+                  <select
+                    defaultValue="smart_level"
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setQuestions((prev) =>
+                        applyBulkQuestionTimer(prev, v === "smart_level" ? "smart_level" : Number(v))
+                      );
+                    }}
+                    className="px-2 py-1 rounded-lg border border-border bg-background text-[11px] font-bold"
+                  >
+                    <option value="smart_level">Theo mức độ (30-120s)</option>
+                    <option value="30">Đồng loạt 30s</option>
+                    <option value="60">Đồng loạt 60s</option>
+                    <option value="90">Đồng loạt 90s</option>
+                    <option value="120">Đồng loạt 120s</option>
+                    <option value="0">∞ Không giới hạn</option>
+                  </select>
+                  <span className="text-[11px] font-semibold text-muted-foreground">Chia điểm:</span>
                   <button
                     type="button"
                     onClick={() => handleQuickDistributePoints("bgd2025")}
@@ -628,7 +700,22 @@ export default function ExamEditPage({ params }: { params: Promise<{ id: string 
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {/* Timer input */}
+                    <div className="flex items-center gap-1" title="Thời gian đếm ngược khi chơi Game (0 = Không giới hạn)">
+                      <Clock className="w-3.5 h-3.5 text-amber-600" />
+                      <input
+                        type="number"
+                        step="5"
+                        min="0"
+                        max="600"
+                        value={q.timeLimitSec ?? (isTF ? 120 : 60)}
+                        onChange={(e) => updateQuestionTimer(idx, parseInt(e.target.value, 10))}
+                        className="w-16 px-2 py-1 rounded-lg border border-border bg-background text-xs font-bold font-mono text-center text-amber-700 dark:text-amber-300"
+                      />
+                      <span className="text-[11px] text-muted-foreground">s</span>
+                    </div>
+
                     {/* Points input */}
                     <div className="flex items-center gap-1">
                       <span className="text-[11px] font-semibold text-muted-foreground">Điểm:</span>
@@ -657,6 +744,27 @@ export default function ExamEditPage({ params }: { params: Promise<{ id: string 
                         <option value="VDC">VDC (Vận dụng cao)</option>
                       </select>
                     </div>
+
+                    <button
+                      type="button"
+                      disabled={aiBusyKey !== null}
+                      onClick={() => handleAiAssist(idx, "solve_hdg")}
+                      className="px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      title="Dùng Gemini AI giải chi tiết [HDG]"
+                    >
+                      <Wand2 className="w-3 h-3" />
+                      <span>{aiBusyKey === `${idx}:solve_hdg` ? "..." : "AI Giải"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiBusyKey !== null}
+                      onClick={() => handleAiAssist(idx, "clone_similar")}
+                      className="px-2 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      title="Dùng Gemini AI tạo thêm 1 câu tương tự thay số"
+                    >
+                      <CopyPlus className="w-3 h-3" />
+                      <span>{aiBusyKey === `${idx}:clone_similar` ? "..." : "+Tương tự"}</span>
+                    </button>
 
                     {/* Move up / down */}
                     <button

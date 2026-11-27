@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { parseExamText } from "./parser";
 import { Question } from "./types";
 import { ommlToLatex } from "./omml-to-latex";
+import { storeExamImageAsset } from "./storage";
 
 export interface DocxParseResult {
   rawText: string;
@@ -128,11 +129,10 @@ export async function parseDocxBuffer(
       return (imageUrls[rId] = `/uploads/${name}`);
     }
 
-    // Default: Return Base64 Data URI (safe for Vercel Serverless / zero filesystem dependency)
-    const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
-    const base64 = Buffer.from(data).toString("base64");
+    // Default: Upload to Supabase Storage `exam-assets` when configured, falling back to Base64 Data URI
+    const assetUrl = await storeExamImageAsset(data, ext);
     imageTotal++;
-    return (imageUrls[rId] = `data:${mime};base64,${base64}`);
+    return (imageUrls[rId] = assetUrl);
   }
 
   const docXml = await docFile.async("text");

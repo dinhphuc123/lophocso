@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback, use } from "react";
 import Link from "next/link";
-import { ArrowLeft, Copy, Users, ChevronRight, AlertCircle, Download, Check, RotateCcw, Activity, Clock, BarChart3, Presentation } from "lucide-react";
+import { ArrowLeft, Copy, Users, ChevronRight, AlertCircle, Download, Check, RotateCcw, BarChart3, Presentation, ShieldAlert } from "lucide-react";
 import { Exam, StudentSubmission, Attempt } from "@/lib/types";
+import { formatSttSbd } from "@/lib/roster";
 import { analyzeExamQuestions } from "@/lib/item-analysis";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
@@ -53,11 +54,11 @@ export default function ExamResultsPage({ params }: { params: Promise<{ id: stri
 
   const exportCsv = () => {
     if (submissions.length === 0) return;
-    const header = "Họ và tên,Lớp,Điểm số,Số câu đúng,Tổng câu,Thời gian nộp\n";
+    const header = "STT,Họ và tên,Lớp,Mã đề,Điểm số,Số câu đúng,Tổng câu,Số lần rời tab,Thời gian nộp\n";
     const rows = submissions
       .map(
         (s) =>
-          `"${s.studentName.replace(/"/g, '""')}","${s.studentClass}",${s.score},${s.correctCount},${s.totalQuestions},"${new Date(
+          `${s.studentStt ?? ""},"${s.studentName.replace(/"/g, '""')}","${s.studentClass}","${s.examCode || ""}",${s.score},${s.correctCount},${s.totalQuestions},${s.tabSwitches ?? 0},"${new Date(
             s.submittedAt
           ).toLocaleString("vi-VN")}"`
       )
@@ -279,13 +280,21 @@ export default function ExamResultsPage({ params }: { params: Promise<{ id: stri
 
                   return (
                     <tr key={att.key || idx} className="hover:bg-muted/30 transition-colors">
-                      <td className="p-3 pl-4 text-muted-foreground font-mono font-bold">#{idx + 1}</td>
+                      <td className="p-3 pl-4 text-muted-foreground font-mono font-bold">
+                        {att.studentStt ? `#${formatSttSbd(att.studentStt)}` : `#${idx + 1}`}
+                      </td>
                       <td className="p-3 font-bold text-foreground">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center text-[10px] font-black">
-                            {att.studentName.split(" ").slice(-1)[0][0]}
+                            {att.studentName.split(" ").slice(-1)[0]?.[0] || "H"}
                           </div>
                           <span>{att.studentName}</span>
+                          {(att.tabSwitches ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                              <ShieldAlert className="w-3 h-3" />
+                              <span>Rời tab {att.tabSwitches} lần</span>
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="p-3 font-semibold text-foreground">{att.studentClass || "Tự do"}</td>
@@ -400,7 +409,20 @@ export default function ExamResultsPage({ params }: { params: Promise<{ id: stri
                   return (
                     <tr key={sub.id} className="hover:bg-muted/30 transition-colors">
                       <td className="p-3.5 pl-4 font-semibold text-foreground">
-                        {sub.studentName}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {sub.studentStt && (
+                            <span className="px-1.5 py-0.5 rounded bg-muted font-mono text-[10px] font-bold text-muted-foreground">
+                              #{formatSttSbd(sub.studentStt)}
+                            </span>
+                          )}
+                          <span>{sub.studentName}</span>
+                          {(sub.tabSwitches ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                              <ShieldAlert className="w-3 h-3" />
+                              <span>Rời tab {sub.tabSwitches} lần</span>
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="p-3.5 text-muted-foreground">{sub.studentClass}</td>
                       <td className="p-3.5">
@@ -576,9 +598,21 @@ export default function ExamResultsPage({ params }: { params: Promise<{ id: stri
           <div className="bg-card border border-border rounded-2xl p-6 max-w-2xl w-full max-h-[88vh] overflow-y-auto space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div>
-                <h4 className="font-bold text-base text-foreground">{selectedSub.studentName}</h4>
-                <p className="text-xs text-muted-foreground">
+                <h4 className="font-bold text-base text-foreground flex items-center gap-2">
+                  {selectedSub.studentStt && (
+                    <span className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-mono text-xs">
+                      #{formatSttSbd(selectedSub.studentStt)}
+                    </span>
+                  )}
+                  <span>{selectedSub.studentName}</span>
+                </h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
                   Lớp {selectedSub.studentClass} · Tổng điểm: <strong className="text-blue-600 font-bold">{selectedSub.score}/10</strong>
+                  {(selectedSub.tabSwitches ?? 0) > 0 && (
+                    <span className="ml-2 text-amber-600 font-semibold">
+                      · ⚠️ Rời tab {selectedSub.tabSwitches} lần
+                    </span>
+                  )}
                 </p>
               </div>
               <button

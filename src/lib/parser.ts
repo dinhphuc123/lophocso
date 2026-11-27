@@ -1,4 +1,5 @@
 import { Question, MultipleChoiceQuestion, TrueFalseQuestion, ShortAnswerQuestion, EssayQuestion } from "./types";
+import { extractInlineTimerTag, inferQuestionTimeSec } from "./question-timer";
 
 /** Extract all [HINH_ANH:...] tags from a string and return cleaned text + extracted URLs */
 function extractImagesFromText(s: string): { cleaned: string; urls: string[] } {
@@ -60,7 +61,11 @@ export function parseExamText(rawText: string): Question[] {
     // 0. Strip trailing Section headers ("PHẦN II...", "PHẦN III...", "PHẦN IV...") that belong to the next section
     block = block.replace(/(?:\n\s*)+(?:<u>)?PHẦN\s+(?:I|II|III|IV|V|\d+)\b[\s\S]*$/i, "").trim();
 
-    // 1. Extract Level ([NB], [TH], [VD], [VDC]) from the question header only
+    // 1. Extract Level ([NB], [TH], [VD], [VDC]) and optional inline timer ([45s], [90s], [2p])
+    const timerExtracted = extractInlineTimerTag(block);
+    block = timerExtracted.cleanedBlock;
+    const explicitSec = timerExtracted.timeLimitSec;
+
     let level: "NB" | "TH" | "VD" | "VDC" | undefined;
     const headerLevelRx = /^(?:(?:<u>)?(?:Câu|Bài)?\s*\d+(?:<\/u>)?[\s.:-]+(?:<\/u>)?\s*)?(?:\[(?:TF|TL)\]\s*)?\[(?:<u>)?(NB|TH|VD|VDC)(?:<\/u>)?\]/i;
     const levelMatch = block.match(headerLevelRx);
@@ -100,6 +105,7 @@ export function parseExamText(rawText: string): Question[] {
         ...(stemImgs.length > 1 ? { imageUrls: stemImgs } : {}),
         explanation,
         points: 1.0,
+        timeLimitSec: inferQuestionTimeSec({ type: "essay", level, explicitSec }),
       };
       questions.push(essayQ);
       continue;
@@ -127,6 +133,7 @@ export function parseExamText(rawText: string): Question[] {
         ...(stemImgs.length > 1 ? { imageUrls: stemImgs } : {}),
         explanation,
         points: 0.5,
+        timeLimitSec: inferQuestionTimeSec({ type: "short_answer", level, explicitSec }),
       };
       questions.push(shortQ);
       continue;
@@ -185,6 +192,7 @@ export function parseExamText(rawText: string): Question[] {
         ...(stemImgs.length > 1 ? { imageUrls: stemImgs } : {}),
         explanation,
         points: 1.0,
+        timeLimitSec: inferQuestionTimeSec({ type: "true_false", level, explicitSec }),
       };
       questions.push(tfQuestion);
       continue;
@@ -264,6 +272,7 @@ export function parseExamText(rawText: string): Question[] {
         ...(stemImgs.length > 1 ? { imageUrls: stemImgs } : {}),
         explanation,
         points: 0.25,
+        timeLimitSec: inferQuestionTimeSec({ type: "multiple_choice", level, explicitSec }),
       };
       questions.push(mcQuestion);
       continue;
@@ -290,6 +299,7 @@ export function parseExamText(rawText: string): Question[] {
       ...(stemImgs.length > 1 ? { imageUrls: stemImgs } : {}),
       explanation,
       points: 0.5,
+      timeLimitSec: inferQuestionTimeSec({ type: "short_answer", level, explicitSec }),
     };
     questions.push(shortQ);
   }

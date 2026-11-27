@@ -10,47 +10,83 @@ function escapeXml(text: string): string {
     .replace(/'/g, "&apos;");
 }
 
+const LATEX_SYMBOLS: Record<string, string> = {
+  cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓",
+  le: "≤", leq: "≤", leqslant: "≤", ge: "≥", geq: "≥", geqslant: "≥",
+  ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝",
+  infty: "∞", pi: "π", alpha: "α", beta: "β", gamma: "γ", Gamma: "Γ",
+  Delta: "Δ", delta: "δ", theta: "θ", Theta: "Θ", varphi: "φ", phi: "φ",
+  lambda: "λ", Lambda: "Λ", mu: "μ", sigma: "σ", Sigma: "Σ", omega: "ω",
+  Omega: "Ω", epsilon: "ε", varepsilon: "ε", rho: "ρ", tau: "τ", eta: "η",
+  in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", supset: "⊃", cup: "∪",
+  cap: "∩", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃",
+  Rightarrow: "⇒", Leftrightarrow: "⇔", Leftarrow: "⇐", rightarrow: "→",
+  leftarrow: "←", to: "→", leftrightarrow: "↔", mapsto: "↦",
+  int: "∫", iint: "∬", oint: "∮", sum: "∑", prod: "∏", partial: "∂",
+  nabla: "∇", angle: "∠", perp: "⊥", parallel: "∥", circ: "°", degree: "°",
+  ldots: "…", cdots: "…", dots: "…", therefore: "∴", because: "∵",
+  mathbb: "", mathrm: "", mathbf: "", mathit: "", operatorname: "",
+  left: "", right: "", big: "", Big: "", displaystyle: "", quad: " ", qquad: "  ",
+  sin: "sin", cos: "cos", tan: "tan", cot: "cot", log: "log", ln: "ln",
+  lim: "lim", max: "max", min: "min", exp: "exp", arcsin: "arcsin",
+  arccos: "arccos", arctan: "arctan", sinh: "sinh", cosh: "cosh",
+};
+
+const SUPERSCRIPT: Record<string, string> = {
+  "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷",
+  "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ",
+};
+const SUBSCRIPT: Record<string, string> = {
+  "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇",
+  "8": "₈", "9": "₉", "+": "₊", "-": "₋", "=": "₌", "(": "₍", ")": "₎",
+  a: "ₐ", e: "ₑ", h: "ₕ", i: "ᵢ", j: "ⱼ", k: "ₖ", l: "ₗ", m: "ₘ", n: "ₙ",
+  o: "ₒ", p: "ₚ", r: "ᵣ", s: "ₛ", t: "ₜ", u: "ᵤ", v: "ᵥ", x: "ₓ",
+};
+
+function mapScript(body: string, table: Record<string, string>, marker: "^" | "_"): string {
+  const chars = Array.from(body.trim());
+  if (chars.length > 0 && chars.every((c) => table[c] !== undefined)) {
+    return chars.map((c) => table[c]).join("");
+  }
+  return `${marker}(${body.trim()})`;
+}
+
 /** Converts common LaTeX math expressions into clean, readable Unicode text for PowerPoint slides. */
 export function latexToReadableText(input: string): string {
   if (!input) return "";
-  return input
-    .replace(/\$\$/g, "")
-    .replace(/\$/g, "")
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
-    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
-    .replace(/\\cdot/g, "·")
-    .replace(/\\times/g, "×")
-    .replace(/\\div/g, "÷")
-    .replace(/\\pm/g, "±")
-    .replace(/\\le/g, "≤")
-    .replace(/\\ge/g, "≥")
-    .replace(/\\neq/g, "≠")
-    .replace(/\\approx/g, "≈")
-    .replace(/\\infty/g, "∞")
-    .replace(/\\pi/g, "π")
-    .replace(/\\alpha/g, "α")
-    .replace(/\\beta/g, "β")
-    .replace(/\\gamma/g, "γ")
-    .replace(/\\Delta/g, "Δ")
-    .replace(/\\delta/g, "δ")
-    .replace(/\\theta/g, "θ")
-    .replace(/\\varphi/g, "φ")
-    .replace(/\\in/g, "∈")
-    .replace(/\\notin/g, "∉")
-    .replace(/\\subset/g, "⊂")
-    .replace(/\\cup/g, "∪")
-    .replace(/\\cap/g, "∩")
-    .replace(/\\emptyset/g, "∅")
-    .replace(/\\forall/g, "∀")
-    .replace(/\\exists/g, "∃")
-    .replace(/\\Rightarrow/g, "⇒")
-    .replace(/\\Leftrightarrow/g, "⇔")
-    .replace(/\\rightarrow/g, "→")
-    .replace(/\\vec\{([^{}]+)\}/g, "$1⃗")
-    .replace(/\\text\{([^{}]+)\}/g, "$1")
-    .replace(/\\left/g, "")
-    .replace(/\\right/g, "")
-    .replace(/\{([^{}]+)\}/g, "$1")
+  let s = input.replace(/\[HINH_ANH:[^\]]+\]/g, "").replace(/\$/g, "");
+
+  // Resolve nested \frac, \sqrt, \vec, \text from the innermost out.
+  const BRACE = "\\{([^{}]*)\\}";
+  for (let pass = 0; pass < 8; pass++) {
+    const before = s;
+    s = s
+      .replace(new RegExp(`\\\\[dt]?frac${BRACE}${BRACE}`, "g"), "($1)/($2)")
+      .replace(new RegExp(`\\\\sqrt\\[([^\\]]*)\\]${BRACE}`, "g"), (_m, n: string, x: string) =>
+        n.trim() === "3" ? `∛(${x})` : n.trim() === "4" ? `∜(${x})` : `${mapScript(n, SUPERSCRIPT, "^")}√(${x})`
+      )
+      .replace(new RegExp(`\\\\sqrt${BRACE}`, "g"), "√($1)")
+      .replace(new RegExp(`\\\\(?:vec|overrightarrow)${BRACE}`, "g"), "$1⃗")
+      .replace(new RegExp(`\\\\(?:overline|bar)${BRACE}`, "g"), "$1̄")
+      .replace(new RegExp(`\\\\(?:text|textbf|mathrm|mathbf|mathbb|operatorname)${BRACE}`, "g"), "$1");
+    if (s === before) break;
+  }
+
+  // Superscripts / subscripts: x^{2}, x^2, a_{n+1}, a_1
+  s = s
+    .replace(/\^\{([^{}]*)\}/g, (_m, b: string) => mapScript(b, SUPERSCRIPT, "^"))
+    .replace(/\^([A-Za-z0-9+-])/g, (_m, b: string) => mapScript(b, SUPERSCRIPT, "^"))
+    .replace(/_\{([^{}]*)\}/g, (_m, b: string) => mapScript(b, SUBSCRIPT, "_"))
+    .replace(/_([A-Za-z0-9])/g, (_m, b: string) => mapScript(b, SUBSCRIPT, "_"));
+
+  // Whole-word control sequences (avoids \in matching \int, \le matching \left, etc.).
+  s = s
+    .replace(/\\[,;:! ]/g, " ")
+    .replace(/\\\\/g, " ")
+    .replace(/\\([A-Za-z]+)/g, (_m, name: string) => (name in LATEX_SYMBOLS ? LATEX_SYMBOLS[name] : name));
+
+  return s
+    .replace(/[{}]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -67,6 +103,75 @@ interface TextBoxSpec {
   fillHex?: string;
   borderHex?: string;
   align?: "l" | "ctr" | "r";
+}
+
+interface PictureSpec {
+  rId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface ResolvedMedia {
+  fileName: string;
+  ext: "png" | "jpg" | "gif" | "webp" | "bmp";
+  mime: string;
+  bytes: Uint8Array;
+}
+
+function sniffExtFromBytes(b: Uint8Array): ResolvedMedia["ext"] | null {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "gif";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) return "webp";
+  if (b[0] === 0x42 && b[1] === 0x4d) return "bmp";
+  return null;
+}
+
+function extToContentType(ext: ResolvedMedia["ext"]): string {
+  if (ext === "jpg") return "image/jpeg";
+  return `image/${ext}`;
+}
+
+async function resolveImageBytes(url: string): Promise<{ bytes: Uint8Array; ext: ResolvedMedia["ext"] } | null> {
+  if (!url) return null;
+
+  // 1. Base64 Data URI (isomorphic across Browser & Node 22)
+  const dataMatch = url.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([\s\S]+)$/);
+  if (dataMatch) {
+    try {
+      const binStr = atob(dataMatch[2].replace(/\s+/g, ""));
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const ext = sniffExtFromBytes(bytes) || "png";
+      return { bytes, ext };
+    } catch {
+      return null;
+    }
+  }
+
+  // 2. Remote HTTPS URL (e.g., Supabase Storage `exam-assets`) or Browser-relative `/uploads/...`
+  const canFetch = /^https?:\/\//i.test(url) || (typeof window !== "undefined" && (url.startsWith("/") || url.startsWith("blob:")));
+  if (canFetch) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const arr = new Uint8Array(await res.arrayBuffer());
+        const ext = sniffExtFromBytes(arr);
+        if (ext) return { bytes: arr, ext };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function buildShapeXml(id: number, box: TextBoxSpec): string {
@@ -112,8 +217,28 @@ function buildShapeXml(id: number, box: TextBoxSpec): string {
   </p:sp>`;
 }
 
-function buildSlideXml(bgHex: string, boxes: TextBoxSpec[]): string {
+function buildPictureXml(id: number, pic: PictureSpec): string {
+  return `<p:pic>
+    <p:nvPicPr>
+      <p:cNvPr id="${id}" name="Picture ${id}"/>
+      <p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
+      <p:nvPr/>
+    </p:nvPicPr>
+    <p:blipFill>
+      <a:blip r:embed="${pic.rId}"/>
+      <a:stretch><a:fillRect/></a:stretch>
+    </p:blipFill>
+    <p:spPr>
+      <a:xfrm><a:off x="${pic.x}" y="${pic.y}"/><a:ext cx="${pic.w}" cy="${pic.h}"/></a:xfrm>
+      <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+      <a:ln w="12700"><a:solidFill><a:srgbClr val="475569"/></a:solidFill></a:ln>
+    </p:spPr>
+  </p:pic>`;
+}
+
+function buildSlideXml(bgHex: string, boxes: TextBoxSpec[], pictures: PictureSpec[] = []): string {
   const shapes = boxes.map((b, idx) => buildShapeXml(idx + 2, b)).join("\n");
+  const pics = pictures.map((p, idx) => buildPictureXml(boxes.length + idx + 2, p)).join("\n");
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:cSld>
@@ -122,15 +247,28 @@ function buildSlideXml(bgHex: string, boxes: TextBoxSpec[]): string {
       <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
       <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>
       ${shapes}
+      ${pics}
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sld>`;
 }
 
-function buildQuestionSlideBoxes(q: Question, idx: number, total: number, showAnswer: boolean): TextBoxSpec[] {
+function buildQuestionSlideBoxes(
+  q: Question,
+  idx: number,
+  total: number,
+  showAnswer: boolean,
+  hasFigure: boolean
+): TextBoxSpec[] {
   const boxes: TextBoxSpec[] = [];
   const levelTag = q.level ? ` · [${q.level}]` : "";
+  const timerTag =
+    typeof q.timeLimitSec === "number"
+      ? q.timeLimitSec === 0
+        ? " · ∞"
+        : ` · ${q.timeLimitSec}s`
+      : "";
   const modeLabel = showAnswer ? "ĐÁP ÁN & LỜI GIẢI" : "ĐỀ BÀI";
 
   // Header badge
@@ -139,7 +277,7 @@ function buildQuestionSlideBoxes(q: Question, idx: number, total: number, showAn
     y: 274320,
     w: 11094720,
     h: 548640,
-    text: `Câu ${idx + 1} / ${total}${levelTag}   |   ${modeLabel}   (${q.points} điểm)`,
+    text: `Câu ${idx + 1} / ${total}${levelTag}${timerTag}   |   ${modeLabel}   (${q.points} điểm)`,
     fontSizePt: 16,
     bold: true,
     colorHex: showAnswer ? "34D399" : "60A5FA",
@@ -147,14 +285,14 @@ function buildQuestionSlideBoxes(q: Question, idx: number, total: number, showAn
     borderHex: showAnswer ? "10B981" : "334155",
   });
 
-  // Question Text (24pt)
+  // Question Text (narrower width when a figure is placed on the right)
   boxes.push({
     x: 548640,
     y: 960120,
-    w: 11094720,
+    w: hasFigure ? 7200000 : 11094720,
     h: 2011680,
     text: latexToReadableText(q.text),
-    fontSizePt: 24,
+    fontSizePt: hasFigure ? 21 : 24,
     bold: true,
     colorHex: "FFFFFF",
     fillHex: "0F172A",
@@ -247,10 +385,34 @@ function buildQuestionSlideBoxes(q: Question, idx: number, total: number, showAn
 export async function generateExamPptxBuffer(exam: Exam): Promise<Uint8Array> {
   const zip = new JSZip();
 
-  const slides: string[] = [];
+  const mediaByUrl = new Map<string, ResolvedMedia>();
+  const usedExtensions = new Set<ResolvedMedia["ext"]>();
+  let mediaCounter = 1;
+
+  async function ensureMedia(url?: string): Promise<ResolvedMedia | null> {
+    if (!url) return null;
+    const cached = mediaByUrl.get(url);
+    if (cached) return cached;
+    const resolved = await resolveImageBytes(url);
+    if (!resolved) return null;
+    const fileName = `image${mediaCounter++}.${resolved.ext}`;
+    const item: ResolvedMedia = {
+      fileName,
+      ext: resolved.ext,
+      mime: extToContentType(resolved.ext),
+      bytes: resolved.bytes,
+    };
+    mediaByUrl.set(url, item);
+    usedExtensions.add(resolved.ext);
+    zip.file(`ppt/media/${fileName}`, resolved.bytes);
+    return item;
+  }
+
+  const slides: Array<{ xml: string; mediaRels: Array<{ rId: string; target: string }> }> = [];
+
   // Slide 1: Cover
-  slides.push(
-    buildSlideXml("0F172A", [
+  slides.push({
+    xml: buildSlideXml("0F172A", [
       {
         x: 914400,
         y: 1600200,
@@ -274,16 +436,44 @@ export async function generateExamPptxBuffer(exam: Exam): Promise<Uint8Array> {
         borderHex: "3B82F6",
         align: "ctr",
       },
-    ])
-  );
-
-  // 2 slides per question: Question -> Answer & Explanation
-  exam.questions.forEach((q, idx) => {
-    slides.push(buildSlideXml("020617", buildQuestionSlideBoxes(q, idx, exam.questions.length, false)));
-    slides.push(buildSlideXml("020617", buildQuestionSlideBoxes(q, idx, exam.questions.length, true)));
+    ]),
+    mediaRels: [],
   });
 
+  // 2 slides per question: Question -> Answer & Explanation (with embedded figure when available)
+  for (let idx = 0; idx < exam.questions.length; idx++) {
+    const q = exam.questions[idx];
+    const primaryUrl = q.imageUrl || q.imageUrls?.[0];
+    const media = await ensureMedia(primaryUrl);
+
+    const pics: PictureSpec[] = media
+      ? [
+          {
+            rId: "rId2",
+            x: 7920000,
+            y: 960120,
+            w: 3723360,
+            h: 2011680,
+          },
+        ]
+      : [];
+    const rels = media ? [{ rId: "rId2", target: `../media/${media.fileName}` }] : [];
+
+    slides.push({
+      xml: buildSlideXml("020617", buildQuestionSlideBoxes(q, idx, exam.questions.length, false, Boolean(media)), pics),
+      mediaRels: rels,
+    });
+    slides.push({
+      xml: buildSlideXml("020617", buildQuestionSlideBoxes(q, idx, exam.questions.length, true, Boolean(media)), pics),
+      mediaRels: rels,
+    });
+  }
+
   // [Content_Types].xml
+  const mediaDefaults = Array.from(usedExtensions)
+    .map((ext) => `<Default Extension="${ext}" ContentType="${extToContentType(ext)}"/>`)
+    .join("\n  ");
+
   const slideOverrides = slides
     .map(
       (_, i) =>
@@ -297,6 +487,7 @@ export async function generateExamPptxBuffer(exam: Exam): Promise<Uint8Array> {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
+  ${mediaDefaults}
   <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
   <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
   <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
@@ -392,13 +583,21 @@ export async function generateExamPptxBuffer(exam: Exam): Promise<Uint8Array> {
 </a:theme>`
   );
 
-  const slideRelXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  slides.forEach((s, i) => {
+    const extraRels = s.mediaRels
+      .map(
+        (r) =>
+          `<Relationship Id="${r.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${r.target}"/>`
+      )
+      .join("\n  ");
+
+    const slideRelXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  ${extraRels}
 </Relationships>`;
 
-  slides.forEach((xml, i) => {
-    zip.file(`ppt/slides/slide${i + 1}.xml`, xml);
+    zip.file(`ppt/slides/slide${i + 1}.xml`, s.xml);
     zip.file(`ppt/slides/_rels/slide${i + 1}.xml.rels`, slideRelXml);
   });
 

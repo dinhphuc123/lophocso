@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { TeacherSidebar } from "@/components/sites/dethiso/TeacherSidebar";
 import { TeacherHeader } from "@/components/sites/dethiso/TeacherHeader";
@@ -14,16 +14,14 @@ export default function TeacherLayout({
 }) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [autoHide, setAutoHide] = useState(true);
-
-  useEffect(() => {
+  const [autoHide, setAutoHide] = useState(() => {
+    if (typeof window === "undefined") return true;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved !== null) {
-        setAutoHide(saved === "true");
-      }
+      if (saved !== null) return saved === "true";
     } catch {}
-  }, []);
+    return true;
+  });
 
   const toggleAutoHide = () => {
     setAutoHide((prev) => {

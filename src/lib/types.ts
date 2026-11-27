@@ -16,9 +16,11 @@ export interface MultipleChoiceQuestion {
   answerUnknown?: boolean;
   explanation?: string;
   level?: "NB" | "TH" | "VD" | "VDC" | string;
+  topic?: string;
   imageUrl?: string;
   imageUrls?: string[];
   points?: number;
+  timeLimitSec?: number;
 }
 
 export interface TrueFalseSubQuestion {
@@ -35,9 +37,11 @@ export interface TrueFalseQuestion {
   subQuestions: TrueFalseSubQuestion[];
   explanation?: string;
   level?: "NB" | "TH" | "VD" | "VDC" | string;
+  topic?: string;
   imageUrl?: string;
   imageUrls?: string[];
   points?: number;
+  timeLimitSec?: number;
 }
 
 export interface ShortAnswerQuestion {
@@ -47,9 +51,11 @@ export interface ShortAnswerQuestion {
   correctAnswers: string[];
   explanation?: string;
   level?: "NB" | "TH" | "VD" | "VDC" | string;
+  topic?: string;
   imageUrl?: string;
   imageUrls?: string[];
   points?: number;
+  timeLimitSec?: number;
 }
 
 export interface EssayQuestion {
@@ -58,17 +64,19 @@ export interface EssayQuestion {
   text: string;
   explanation?: string;
   level?: "NB" | "TH" | "VD" | "VDC" | string;
+  topic?: string;
   imageUrl?: string;
   imageUrls?: string[];
   points?: number;
+  timeLimitSec?: number;
 }
 
 export type Question = MultipleChoiceQuestion | TrueFalseQuestion | ShortAnswerQuestion | EssayQuestion;
 
 // What a student / game player may see: never the answer key or the solution.
-type Common = "id" | "text" | "level" | "imageUrl" | "imageUrls" | "points";
+type Common = "id" | "text" | "level" | "topic" | "imageUrl" | "imageUrls" | "points" | "timeLimitSec";
 export type PublicQuestion =
-  | (Pick<MultipleChoiceQuestion, Common | "type" | "options">)
+  | Pick<MultipleChoiceQuestion, Common | "type" | "options">
   | (Pick<TrueFalseQuestion, Common | "type"> & { subQuestions: Omit<TrueFalseSubQuestion, "isCorrect">[] })
   | Pick<ShortAnswerQuestion, Common | "type">
   | Pick<EssayQuestion, Common | "type">;
@@ -78,6 +86,7 @@ export interface Exam {
   code?: string;
   title: string;
   subject: string;
+  grade?: string;
   targetClass: string;
   durationMinutes: number;
   deadline?: string;
@@ -91,14 +100,24 @@ export type PublicExam = Omit<Exam, "questions"> & { questions: PublicQuestion[]
 /** One student's started attempt; the server owns startedAt so the timer cannot be spoofed. */
 export interface Attempt {
   examId: string;
-  key: string; // normalized name|class
+  key: string; // normalized stt or name|class
+  studentStt?: number;
   studentName: string;
   studentClass: string;
+  examCode?: string;
   startedAt: string;
   lastActiveAt?: string;
   answeredCount?: number;
   totalQuestions?: number;
+  tabSwitches?: number;
   submitted: boolean;
+}
+
+export interface ClassStudent {
+  stt: number; // 1..50
+  name: string;
+  pin: string; // 4-digit PIN
+  sbd?: string;
 }
 
 export interface ClassGroup {
@@ -109,11 +128,12 @@ export interface ClassGroup {
   members: string[];
 }
 
-export type ActivityCategory = "speech" | "group_work" | "presentation" | "bonus_other";
+export type ActivityCategory = "speech" | "group_work" | "presentation" | "game_reward" | "bonus_other";
 
 export interface ParticipationLog {
   id: string;
   classId: string;
+  studentStt?: number;
   studentName: string;
   category: ActivityCategory;
   stars: number;
@@ -128,11 +148,11 @@ export interface ParticipationConfig {
   starsPerPointRatio: number; // default: 1 star = 0.25 bonus points
   maxBonusPerExam: number;    // default: max +2.0 bonus points applied per regular exam (capped at 10.0)
   standaloneColumnStars: number; // default: 20 stars = 10.0 standalone ĐGTX score
-  targetExamId?: string;      // specific exam ID or "auto" (distribute across exams with overflow rollover)
-  speechDefaultStars: number; // default: 1
-  groupWorkDefaultStars: number; // default: 1
-  presentationMemberStars: number; // default: 1
-  presentationSpeakerStars: number; // default: 2
+  targetExamId?: string;      // specific exam ID or "auto"
+  speechDefaultStars: number;
+  groupWorkDefaultStars: number;
+  presentationMemberStars: number;
+  presentationSpeakerStars: number;
 }
 
 export interface ClassRoom {
@@ -140,16 +160,23 @@ export interface ClassRoom {
   name: string;
   grade?: string;
   students: string[];
+  roster?: ClassStudent[];
   groups?: ClassGroup[];
   participationLogs?: ParticipationLog[];
   participationConfig?: ParticipationConfig;
 }
 
+export type SubmissionSource = "online" | "omr" | "game" | "dgtx";
+
 export interface StudentSubmission {
   id: string;
   examId: string;
+  studentStt?: number;
   studentName: string;
   studentClass: string;
+  examCode?: string;
+  tabSwitches?: number;
+  source?: SubmissionSource;
   startedAt: string;
   submittedAt: string;
   score: number; // Thang 10
@@ -171,12 +198,27 @@ export interface StudentSubmission {
   }[];
 }
 
+export interface ScoreBandSummary {
+  excellentCount: number; // >= 8.0
+  goodCount: number;      // 6.5 - 7.99
+  passCount: number;      // 5.0 - 6.49
+  failCount: number;      // < 5.0
+  excellentPercent: number;
+  goodPercent: number;
+  passPercent: number;
+  failPercent: number;
+}
+
 export interface DashboardStats {
+  totalSubmissionsCount: number;
   weeklySubmissionsCount: number;
   weeklyChangePercent: number;
   averageScore: number;
-  highScorePercent: number; // >= 8
-  lowScorePercent: number; // < 5
+  highScorePercent: number; // >= 8.0
+  goodScorePercent: number; // 6.5 - 7.99
+  passScorePercent: number; // 5.0 - 6.49
+  lowScorePercent: number;  // < 5.0
+  scoreBands: ScoreBandSummary;
   activeStudentsNow: number;
   pendingGradingCount: number;
   expiringExamsCount: number;
@@ -195,6 +237,24 @@ export interface DashboardStats {
     exam: string;
     progress: string;
     time: string;
+    tabSwitches?: number;
     status: "active" | "submitted" | "warning";
   }[];
+}
+
+export interface GameLeaderboardEntry {
+  id: string;
+  targetId: string;
+  targetType: "exam" | "arcade";
+  mode: string;
+  className: string;
+  studentStt: number;
+  studentName: string;
+  avatar: string;
+  bestScore: number;
+  bestAccuracy: number;
+  bestTimeMs: number;
+  attemptsCount: number;
+  starRewarded: boolean;
+  updatedAt: string;
 }

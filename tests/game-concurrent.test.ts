@@ -65,10 +65,13 @@ function makeExam(id: string): Exam {
  * the room visible to adapter.get() without needing a real database.
  */
 function seedRoom(room: GameRoom): void {
-  const map: Map<string, GameRoom> = ((globalThis as any).__gameRoomsMap ??= new Map());
+  const g = globalThis as unknown as {
+    __gameRoomsMap?: Map<string, GameRoom>;
+    __roomLocks?: Map<string, Promise<void>>;
+  };
+  const map: Map<string, GameRoom> = (g.__gameRoomsMap ??= new Map());
   map.set(room.pin, room);
-  // Also reset per-room locks for a clean test
-  ((globalThis as any).__roomLocks ??= new Map()).delete(room.pin);
+  (g.__roomLocks ??= new Map()).delete(room.pin);
 }
 
 test("game-concurrent: 35 students submitting simultaneously don't get room-not-found or lose scores", async () => {
@@ -100,7 +103,10 @@ test("game-concurrent: 35 students submitting simultaneously don't get room-not-
   assert.deepEqual(roomNotFoundErrors, [], `Room-not-found errors: ${JSON.stringify(roomNotFoundErrors)}`);
 
   // All 35 submissions should have succeeded (each player is unique, no duplicate answers)
-  const successes = results.filter((r) => r.status === "fulfilled") as PromiseFulfilledResult<any>[];
+  const successes = results.filter((r) => r.status === "fulfilled") as PromiseFulfilledResult<{
+    isCorrect: boolean;
+    earnedScore: number;
+  }>[];
   assert.equal(successes.length, NUM_STUDENTS, `Only ${successes.length}/${NUM_STUDENTS} submissions succeeded`);
 
   for (const s of successes) {
@@ -152,7 +158,9 @@ test("game-concurrent: 10 students joining simultaneously don't create duplicate
   assert.deepEqual(errors, [], `Join errors: ${JSON.stringify(errors.map((e) => (e as PromiseRejectedResult).reason?.message))}`);
 
   // 10 unique player IDs
-  const fulfilled = results.filter((r) => r.status === "fulfilled") as PromiseFulfilledResult<any>[];
+  const fulfilled = results.filter((r) => r.status === "fulfilled") as PromiseFulfilledResult<{
+    player: GamePlayer;
+  }>[];
   const ids = new Set(fulfilled.map((r) => r.value.player.id));
   assert.equal(ids.size, 10, `Expected 10 unique player IDs, got ${ids.size}`);
 
@@ -326,34 +334,40 @@ test("game-modes: golden_bell starts with 1 life, eliminates on wrong answer, re
   assert.equal(endedRoom?.players[p1.id].lives, 1);
 });
 
-test("game-modes: farm increments crops only on correct answer, dance awards combo streak bonus", async () => {
-  const exam = makeExam("exam-farm-dance");
+test("game-modes: mystery_box awards box opens on correct answer and golden_bell rescue revives eliminated contestants", async () => {
+  const exam = makeExam("exam-mystery-rescue");
 
-  // Test Farm
-  const farmRoom: GameRoom = createRoomFromExam(exam, "farm");
-  farmRoom.pin = "777041";
-  seedRoom(farmRoom);
+  // 1. Test Mystery Box (Bamboozle)
+  const boxRoom: GameRoom = createRoomFromExam(exam, "mystery_box");
+  boxRoom.pin = "777041";
+  seedRoom(boxRoom);
 
-  const { player: farmer } = await joinGameRoom("777041", "Bác Nông Dân", "dog");
+  const { player: opener } = await joinGameRoom("777041", "Minh Anh", "fox");
+  const { player: rival } = await joinGameRoom("777041", "Hoàng Nam", "tiger");
+  rival.score = 400;
   await updateRoomControl("777041", "start");
 
-  // Correct answer earns 1 crop
-  await submitPlayerAnswer("777041", farmer.id, 0, "A");
-  const roomQ1 = await getGameRoom("777041");
-  assert.equal(roomQ1?.players[farmer.id].crops, 1, "Correct answer must give 1 crop");
+  await submitPlayerAnswer("777041", opener.id, 0, "A");
+  const afterAns = await getGameRoom("777041");
+  assert.equal(afterAns?.players[opener.id].pendingBoxOpens, 1, "Correct answer grants 1 mystery box open");
 
-  // Test Dance combo
-  const danceRoom: GameRoom = createRoomFromExam(exam, "dance");
-  danceRoom.pin = "777042";
-  seedRoom(danceRoom);
+  // 2. Test Golden Bell Rescue Lifeline
+  const bellRoom: GameRoom = createRoomFromExam(exam, "golden_bell");
+  bellRoom.pin = "777042";
+  seedRoom(bellRoom);
 
-  const { player: dancer } = await joinGameRoom("777042", "Vũ Công", "rabbit");
+  const { player: pElim } = await joinGameRoom("777042", "Thí sinh A", "rabbit");
   await updateRoomControl("777042", "start");
 
-  const res1 = await submitPlayerAnswer("777042", dancer.id, 0, "A");
-  assert.equal(res1.isCorrect, true);
-  const danceRoom1 = await getGameRoom("777042");
-  assert.equal(danceRoom1?.players[dancer.id].streak, 1);
+  // Wrong answer eliminates pElim
+  await submitPlayerAnswer("777042", pElim.id, 0, "D");
+  const afterWrong = await getGameRoom("777042");
+  assert.equal(afterWrong?.players[pElim.id].lives, 0);
+
+  // Teacher activates Phao Cứu Trợ -> revives pElim back to 1 life!
+  await updateRoomControl("777042", "rescue");
+  const afterRescue = await getGameRoom("777042");
+  assert.equal(afterRescue?.players[pElim.id].lives, 1, "Rescue lifeline must restore 1 life");
 });
 
 test("game-modes: correctCount accurately tracks total correct answers across questions", async () => {

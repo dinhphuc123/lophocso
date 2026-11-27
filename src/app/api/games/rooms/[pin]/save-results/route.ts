@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { teacherOnly } from "@/lib/auth";
 import { getGameRoom } from "@/lib/game-store";
-import { getSupabase, saveSubmission, saveExam, getExamWithFallback } from "@/lib/supabase";
-import { Exam, StudentSubmission } from "@/lib/types";
+import { getSupabase, saveClass } from "@/lib/supabase";
+import { loadMergedClasses } from "@/app/api/classes/route";
+import { ParticipationLog } from "@/lib/types";
 
 /**
  * POST /api/games/rooms/[pin]/save-results
  *
- * Automatically converts each player's game score to a grade-book submission.
- * Score formula: (playerScore / maxScore) × 10 (rounded to 1 decimal, min 0, max 10).
- * Creates a virtual "game exam" entry so the grade-book shows a named column.
- *
- * Teacher-only: requires auth cookie.
+ * V1 Clean Gradebook Integration:
+ * Does NOT pollute `exams` with fake 0-question game exams!
+ * Instead, awards ĐGTX Participation Stars (`game_reward`) directly into the target class's
+ * `participationLogs` (Top 1: +3 stars, Top 2: +2 stars, Top 3 & players >= 50% correct: +1 star).
  */
 export async function POST(
   req: Request,
@@ -31,107 +31,71 @@ export async function POST(
       return NextResponse.json({ success: false, error: "Trận đấu chưa kết thúc" }, { status: 400 });
     }
 
-    const players = Object.values(room.players);
-    if (players.length === 0) {
-      return NextResponse.json({ success: false, error: "Không có học sinh nào trong phòng" }, { status: 400 });
-    }
-
-    // Determine class name from body (optional) or leave as "Game" fallback
     const body = await req.json().catch(() => ({}));
-    const className: string = typeof body.className === "string" && body.className.trim()
-      ? body.className.trim()
-      : "Lớp game";
+    const requestedClass =
+      (typeof body.className === "string" && body.className.trim()) || room.className || "";
 
-    // Calculate max score for normalisation
-    const maxScore = Math.max(...players.map((p) => p.score), 1);
+    const allClasses = await loadMergedClasses();
+    const targetClass =
+      allClasses.find((c) => c.name.toLowerCase() === requestedClass.toLowerCase()) || allClasses[0];
 
-    // Create a virtual exam entry for the grade-book column
-    const examId = `game-result-${pin}-${Date.now().toString(36)}`;
-    const sourceExam = await getExamWithFallback(room.examId);
-    const gameExam: Exam = {
-      id: examId,
-      title: `Kết quả game: ${room.examTitle}`,
-      subject: sourceExam?.subject || "Trò chơi học tập",
-      targetClass: className,
-      durationMinutes: 0,
-      status: "closed",
-      createdAt: new Date().toISOString(),
-      questions: [],
-    };
-    saveExam(gameExam);
-
-    const supabase = getSupabase();
-    if (supabase) {
-      try {
-        await supabase.from("exams").upsert({
-          id: gameExam.id,
-          title: gameExam.title,
-          subject: gameExam.subject,
-          grade: "12",
-          status: gameExam.status,
-          duration: 0,
-          target_class: gameExam.targetClass,
-          total_questions: 0,
-          questions: [],
-          created_at: gameExam.createdAt,
-        });
-      } catch (err) {
-        console.warn("Supabase upsert gameExam error:", err);
-      }
+    if (!targetClass) {
+      return NextResponse.json({
+        success: true,
+        savedCount: 0,
+        message: "Chưa tạo lớp học để ghi Sao ĐGTX (không tạo cột điểm rác).",
+      });
     }
 
-    // Create one submission per player
+    const sorted = Object.values(room.players).sort((a, b) => b.score - a.score);
     const nowIso = new Date().toISOString();
-    const baseTs = Date.now().toString(36);
-    let savedCount = 0;
+    const newLogs: ParticipationLog[] = [];
 
-    for (const player of players) {
-      // Quy đổi: (điểm game / điểm cao nhất) × 10, giữ 1 chữ số thập phân
-      const score10 = Math.max(0, Math.min(10, Number(((player.score / maxScore) * 10).toFixed(1))));
+    sorted.forEach((p, idx) => {
+      const rank = idx + 1;
+      const accuracy = room.totalQuestions > 0 ? (p.correctCount || 0) / room.totalQuestions : 0;
+      let stars = 0;
+      if (rank === 1 && p.score > 0) stars = 3;
+      else if (rank === 2 && p.score > 0) stars = 2;
+      else if ((rank === 3 && p.score > 0) || accuracy >= 0.5) stars = 1;
 
-      const sub: StudentSubmission = {
-        id: `sub-game-${baseTs}-${Math.random().toString(36).slice(2, 8)}`,
-        examId,
-        studentName: player.name,
-        studentClass: className,
-        score: score10,
-        totalScore: 10,
-        correctCount: player.correctCount ?? (player.lastAnswer?.isCorrect ? 1 : 0),
-        totalQuestions: room.totalQuestions,
-        answers: { gameScore: player.score, maxGameScore: maxScore, mode: room.mode },
-        details: [],
-        startedAt: nowIso,
-        submittedAt: nowIso,
+      if (stars > 0) {
+        const cleanName = p.name.replace(/^#\d+\s+/, "").trim();
+        newLogs.push({
+          id: `plog-game-${pin}-${idx}-${Date.now().toString(36)}`,
+          classId: targetClass.id,
+          studentStt: p.studentStt,
+          studentName: cleanName,
+          category: "game_reward",
+          stars,
+          note: `Thưởng Game "${room.examTitle}" (Hạng #${rank})`,
+          createdAt: nowIso,
+        });
+      }
+    });
+
+    if (newLogs.length > 0) {
+      const updated = {
+        ...targetClass,
+        participationLogs: [...newLogs, ...(targetClass.participationLogs || [])],
       };
-
-      saveSubmission(sub);
-      savedCount++;
-
+      saveClass(updated);
+      const supabase = getSupabase();
       if (supabase) {
         try {
-          await supabase.from("submissions").upsert({
-            id: sub.id,
-            exam_id: sub.examId,
-            student_name: sub.studentName,
-            class_name: sub.studentClass,
-            score: sub.score,
-            total_score: sub.totalScore,
-            answers: sub.answers,
-            details: [],
-            started_at: sub.startedAt,
-            submitted_at: sub.submittedAt,
-          });
-        } catch (err) {
-          console.warn("Supabase upsert game submission error:", err);
-        }
+          await supabase
+            .from("classes")
+            .update({ participation_logs: updated.participationLogs })
+            .eq("id", updated.id);
+        } catch {}
       }
     }
 
     return NextResponse.json({
       success: true,
-      examId,
-      savedCount,
-      message: `Đã lưu kết quả ${savedCount} học sinh vào sổ điểm`,
+      savedCount: newLogs.length,
+      className: targetClass.name,
+      message: `Đã thưởng Sao ĐGTX cho ${newLogs.length} học sinh lớp ${targetClass.name}!`,
     });
   } catch (err: unknown) {
     const error = err instanceof Error ? err.message : String(err);

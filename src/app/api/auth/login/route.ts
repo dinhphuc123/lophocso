@@ -15,8 +15,17 @@ export async function POST(req: Request) {
   const { password } = await req.json().catch(() => ({ password: "" }));
   if (typeof password !== "string" || !(await verifyTeacherPassword(password))) {
     const custom = await hasCustomPassword();
+    const isProdLocked =
+      !custom && process.env.NODE_ENV === "production" && process.env.ALLOW_DEFAULT_PASSWORD !== "true";
     return NextResponse.json(
-      { success: false, error: custom ? "Sai mật khẩu giáo viên" : "Sai mật khẩu (mặc định: giaovien)" },
+      {
+        success: false,
+        error: isProdLocked
+          ? "Môi trường Production yêu cầu cấu hình biến môi trường TEACHER_PASSWORD để đăng nhập lần đầu."
+          : custom
+          ? "Sai mật khẩu giáo viên"
+          : "Sai mật khẩu (mặc định môi trường thử nghiệm: giaovien)",
+      },
       { status: 401 }
     );
   }

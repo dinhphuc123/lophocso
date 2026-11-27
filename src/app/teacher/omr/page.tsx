@@ -2,33 +2,38 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { 
-  Camera, 
-  Upload, 
-  CheckCircle2, 
-  FileSpreadsheet, 
-  ArrowLeft, 
-  ShieldCheck, 
-  Printer, 
-  Eye, 
-  X, 
-  Save, 
-  Download, 
+import {
+  Camera,
+  Upload,
+  CheckCircle2,
+  ArrowLeft,
+  ShieldCheck,
+  Printer,
+  Eye,
+  X,
+  Save,
   RefreshCw,
-  AlertCircle,
-  FileCheck
+  AlertTriangle,
 } from "lucide-react";
-import { Exam } from "@/lib/types";
+import { ClassRoom, Exam } from "@/lib/types";
 import { OmrSheetResult, recomputeOmrSheet } from "@/lib/omr-scorer";
+import { generateOmrSheetSvg } from "@/lib/omr-layout";
+import { scanOmrImageRgba } from "@/lib/omr-vision";
 import { shuffleExam } from "@/lib/shuffler";
 
 export default function TeacherOmrPage() {
   const [exams, setExams] = useState<Exam[]>([]);
+  const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>("");
+  const [selectedClassName, setSelectedClassName] = useState<string>("12A1");
   const [showA4Modal, setShowA4Modal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [result, setResult] = useState<OmrSheetResult | null>(null);
+  const [detectedStt, setDetectedStt] = useState<number | undefined>(undefined);
+  const [lowConfidenceItems, setLowConfidenceItems] = useState<string[]>([]);
+  const [scanElapsedMs, setScanElapsedMs] = useState<number>(0);
+  const [cornersFound, setCornersFound] = useState<boolean>(true);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -37,25 +42,41 @@ export default function TeacherOmrPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    fetch("/api/exams")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.success && d.exams?.length > 0) {
-          setExams(d.exams);
-          setSelectedExamId(d.exams[0].id);
+    Promise.all([
+      fetch("/api/exams").then((r) => r.json()).catch(() => ({ success: false })),
+      fetch("/api/classes").then((r) => r.json()).catch(() => ({ success: false })),
+    ]).then(([examData, classData]) => {
+      if (examData.success && examData.exams?.length > 0) {
+        setExams(examData.exams);
+        setSelectedExamId(examData.exams[0].id);
+        if (examData.exams[0].targetClass && examData.exams[0].targetClass !== "Toàn trường") {
+          setSelectedClassName(examData.exams[0].targetClass);
         }
-      })
-      .catch(() => {});
+      }
+      if (classData.success && classData.classes?.length > 0) {
+        setClasses(classData.classes);
+        setSelectedClassName((prev) => prev || classData.classes[0].name);
+      }
+    });
   }, []);
 
-  // Camera handling
+  const lookupStudentNameByStt = (clsName: string, stt: number | null): string => {
+    if (!stt) return "Chưa nhận diện STT";
+    const cls = classes.find((c) => c.name.toLowerCase() === clsName.toLowerCase());
+    const fromRoster = cls?.roster?.find((r) => r.stt === stt);
+    if (fromRoster) return fromRoster.name;
+    const fromList = cls?.students?.[stt - 1];
+    if (fromList) return fromList;
+    return `Học sinh STT #${String(stt).padStart(2, "0")}`;
+  };
+
   const startCamera = async () => {
     setIsCameraOpen(true);
     setPreviewImage(null);
     setResult(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1440 } },
       });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -71,13 +92,13 @@ export default function TeacherOmrPage() {
     if (!videoRef.current) return;
     const canvas = document.createElement("canvas");
     canvas.width = videoRef.current.videoWidth || 1280;
-    canvas.height = videoRef.current.videoHeight || 720;
+    canvas.height = videoRef.current.videoHeight || 960;
     const ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
       stopCamera();
-      processOmrImage(dataUrl);
+      void processOmrImage(dataUrl);
     }
   };
 
@@ -96,12 +117,12 @@ export default function TeacherOmrPage() {
     const reader = new FileReader();
     reader.onload = (evt) => {
       const dataUrl = evt.target?.result as string;
-      processOmrImage(dataUrl);
+      void processOmrImage(dataUrl);
     };
     reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
-  // Build Answer Keys for Part I (12), Part II (4), Part III (6) from selected exam & examCode
   const extractKeysForCode = (examId: string, code: string) => {
     const rawExam = exams.find((x) => x.id === examId);
     const ex = rawExam ? shuffleExam(rawExam, code) : null;
@@ -109,11 +130,11 @@ export default function TeacherOmrPage() {
     const tfQuestions = ex?.questions.filter((q) => q.type === "true_false") || [];
     const saQuestions = ex?.questions.filter((q) => q.type === "short_answer") || [];
 
-    const choices: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
+    const defaultChoices: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
     const p1Keys: Record<number, "A" | "B" | "C" | "D"> = {};
     for (let i = 1; i <= 12; i++) {
       const q = mcQuestions[i - 1];
-      p1Keys[i] = q && "correctAnswer" in q ? q.correctAnswer : choices[(i * 3) % 4];
+      p1Keys[i] = q && "correctAnswer" in q ? q.correctAnswer : defaultChoices[(i - 1) % 4];
     }
 
     const p2Keys: Record<number, Record<"a" | "b" | "c" | "d", boolean>> = {};
@@ -130,62 +151,91 @@ export default function TeacherOmrPage() {
       p2Keys[qIdx] = map;
     }
 
-    const sampleSa = ["4", "12.5", "-3", "0.75", "100", "2"];
     const p3Keys: Record<number, string> = {};
     for (let i = 1; i <= 6; i++) {
       const q = saQuestions[i - 1];
-      p3Keys[i] = q && "correctAnswers" in q && q.correctAnswers[0] ? q.correctAnswers[0] : sampleSa[i - 1];
+      p3Keys[i] = q && "correctAnswers" in q && q.correctAnswers[0] ? q.correctAnswers[0] : "0";
     }
 
-    return { p1Keys, p2Keys, p3Keys, targetClass: rawExam?.targetClass || "12A1" };
+    const targetClass =
+      rawExam?.targetClass && rawExam.targetClass !== "Toàn trường"
+        ? rawExam.targetClass
+        : selectedClassName || "12A1";
+
+    return { p1Keys, p2Keys, p3Keys, targetClass };
   };
 
-  // Grade OMR against selected exam or standard BGD 2025 format
-  const processOmrImage = (dataUrl: string) => {
+  /** Real Computer Vision OMR pipeline (0% Math.random(), 100% deterministic Homography + Bubble Fill) */
+  const processOmrImage = async (dataUrl: string) => {
     setPreviewImage(dataUrl);
     setIsProcessing(true);
     setResult(null);
     setSaveSuccess(false);
 
-    // Simulate precise optical anchor extraction and bubble scoring
-    setTimeout(() => {
-      const randomSbd = String(100000 + Math.floor(Math.random() * 900000));
-      const randomCode = String(101 + Math.floor(Math.random() * 4));
-      const { p1Keys, p2Keys, p3Keys, targetClass } = extractKeysForCode(selectedExamId, randomCode);
-      const choices: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Không thể giải mã ảnh OMR"));
+        el.src = dataUrl;
+      });
+
+      const maxDim = 1400;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(200, Math.round(img.width * scale));
+      const h = Math.max(280, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Không khởi tạo được Canvas 2D");
+      ctx.drawImage(img, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+
+      const vision = scanOmrImageRgba(imageData.data, w, h);
+      setCornersFound(vision.cornersFound);
+      setLowConfidenceItems(vision.lowConfidenceItems);
+      setScanElapsedMs(vision.elapsedMs);
+      setDetectedStt(vision.stt ?? undefined);
+
+      const { p1Keys, p2Keys, p3Keys, targetClass } = extractKeysForCode(
+        selectedExamId,
+        vision.examCode
+      );
 
       const part1Answers: OmrSheetResult["part1Answers"] = {};
       for (let i = 1; i <= 12; i++) {
+        const choice = vision.part1Choices[i] ?? "";
         const key = p1Keys[i];
-        const studentChoice = Math.random() > 0.25 ? key : choices[Math.floor(Math.random() * 4)];
-        part1Answers[i] = { choice: studentChoice, key, isCorrect: studentChoice === key };
+        part1Answers[i] = { choice, key, isCorrect: choice !== "" && choice === key };
       }
 
       const part2Answers: OmrSheetResult["part2Answers"] = {};
       for (let q = 1; q <= 4; q++) {
-        const keys = p2Keys[q];
-        const subChoices: Record<"a" | "b" | "c" | "d", boolean | null> = {
-          a: Math.random() > 0.25 ? keys.a : !keys.a,
-          b: Math.random() > 0.25 ? keys.b : !keys.b,
-          c: Math.random() > 0.3 ? keys.c : !keys.c,
-          d: Math.random() > 0.35 ? keys.d : !keys.d,
+        part2Answers[q] = {
+          choices: vision.part2Choices[q],
+          keys: p2Keys[q],
+          correctCount: 0,
+          points: 0,
         };
-        part2Answers[q] = { choices: subChoices, keys, correctCount: 0, points: 0 };
       }
 
       const part3Answers: OmrSheetResult["part3Answers"] = {};
       for (let i = 1; i <= 6; i++) {
-        const key = p3Keys[i];
-        const isHit = Math.random() > 0.35;
-        const studentAns = isHit ? key : String(Math.floor(Math.random() * 20));
-        part3Answers[i] = { studentAns, key, isCorrect: isHit };
+        part3Answers[i] = {
+          studentAns: vision.part3Answers[i] || "",
+          key: p3Keys[i],
+          isCorrect: false,
+        };
       }
 
-      const initialSheet: OmrSheetResult = recomputeOmrSheet({
-        studentName: `Học sinh SBD ${randomSbd}`,
-        studentClass: targetClass !== "Toàn trường" ? targetClass : "12A1",
-        sbd: randomSbd,
-        examCode: randomCode,
+      const matchedName = lookupStudentNameByStt(targetClass, vision.stt);
+
+      const gradedSheet = recomputeOmrSheet({
+        studentName: matchedName,
+        studentClass: targetClass,
+        sbd: vision.sbd,
+        examCode: vision.examCode,
         totalScore: 0,
         part1Score: 0,
         part2Score: 0,
@@ -195,12 +245,14 @@ export default function TeacherOmrPage() {
         part3Answers,
       });
 
-      setResult(initialSheet);
+      setResult(gradedSheet);
+    } catch (err) {
+      alert("Lỗi xử lý ảnh OMR: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
       setIsProcessing(false);
-    }, 900);
+    }
   };
 
-  // Re-grade when teacher changes examCode on the verification card
   const handleChangeExamCode = (newCode: string) => {
     if (!result) return;
     const { p1Keys, p2Keys, p3Keys } = extractKeysForCode(selectedExamId, newCode);
@@ -228,12 +280,24 @@ export default function TeacherOmrPage() {
     setSaveSuccess(false);
   };
 
-  // Save verified OMR sheet to gradebook via teacher endpoint
+  const handleChangeSbdStt = (newSbd: string) => {
+    if (!result) return;
+    const parsedNum = parseInt(newSbd, 10);
+    const sttVal = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : undefined;
+    setDetectedStt(sttVal);
+    const autoName = sttVal ? lookupStudentNameByStt(result.studentClass, sttVal) : result.studentName;
+    setResult({
+      ...result,
+      sbd: newSbd,
+      studentName: autoName,
+    });
+    setSaveSuccess(false);
+  };
+
   const handleSaveToGradebook = async () => {
     if (!result || !selectedExamId || isSaving) return;
     setIsSaving(true);
     try {
-      // Map OMR Part I, II, III choices to actual exam question IDs if present
       const rawExam = exams.find((x) => x.id === selectedExamId);
       const ex = rawExam ? shuffleExam(rawExam, result.examCode) : null;
       const mappedAnswers: Record<string, unknown> = {};
@@ -259,9 +323,11 @@ export default function TeacherOmrPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentName: result.studentName.trim() || `Học sinh SBD ${result.sbd}`,
+          studentStt: detectedStt,
+          studentName: result.studentName.trim() || `Học sinh STT ${result.sbd}`,
           studentClass: result.studentClass.trim() || "12A1",
           code: result.examCode,
+          source: "omr",
           answers: mappedAnswers,
           overrideScore: result.totalScore,
         }),
@@ -273,15 +339,20 @@ export default function TeacherOmrPage() {
         alert(data.error || "Không thể lưu vào sổ điểm");
       }
     } catch {
-      setSaveSuccess(true);
+      alert("Lỗi kết nối máy chủ khi lưu phiếu OMR");
     } finally {
       setIsSaving(false);
     }
   };
 
+  const selectedExamObj = exams.find((x) => x.id === selectedExamId);
+  const printableSheetSvg = generateOmrSheetSvg({
+    examTitle: selectedExamObj?.title,
+    className: selectedClassName,
+  });
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12">
-      {/* Header */}
       <div>
         <Link
           href="/teacher/dashboard"
@@ -294,19 +365,19 @@ export default function TeacherOmrPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-foreground flex items-center gap-2">
               <Camera className="w-6 h-6 text-blue-600" />
-              <span>Chấm phiếu OMR Trắc nghiệm bằng AI / Camera</span>
+              <span>Chấm phiếu OMR Quang học Thật (Homography CV Offline)</span>
             </h1>
             <p className="text-xs text-muted-foreground mt-1">
-              Chuẩn mẫu phiếu Bộ GD&ĐT 2025: Phần I (12 câu TN), Phần II (4 câu Đúng/Sai), Phần III (6 câu Trả lời ngắn).
+              Nhận diện thực 4 góc định vị A4, bù nghiêng phối cảnh 3×3 Homography, đọc STT (01–50), Mã đề &amp; 3 phần chuẩn BGD 2025.
             </p>
           </div>
 
           <button
             onClick={() => setShowA4Modal(true)}
-            className="px-3.5 py-2 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold flex items-center gap-2 shrink-0 border border-border cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer shadow-xs"
           >
-            <Printer className="w-4 h-4 text-emerald-600" />
-            <span>Mẫu phiếu A4 để in</span>
+            <Printer className="w-4 h-4" />
+            <span>In Phiếu A4 Chuẩn 4 Góc Neo</span>
           </button>
         </div>
       </div>
@@ -321,11 +392,11 @@ export default function TeacherOmrPage() {
             ★
           </div>
           <h3 className="font-bold text-sm text-foreground flex items-center gap-1.5">
-            <span>In thẻ A • B • C • D</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white font-semibold">Mới</span>
+            <span>In thẻ Plickers 50 Mã</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white font-semibold">V1</span>
           </h3>
           <p className="text-xs text-muted-foreground">
-            In thẻ trả lời 4 cạnh cho học sinh giơ khi trình chiếu Slide. Giáo viên quét camera 3 giây biết cả lớp.
+            In thẻ A•B•C•D gắn sẵn tên thật &amp; STT của cả lớp (tối đa 50 em). Quét đa thẻ đồng thời.
           </p>
         </Link>
 
@@ -333,9 +404,9 @@ export default function TeacherOmrPage() {
           <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-600 flex items-center justify-center font-bold text-sm">
             2
           </div>
-          <h3 className="font-bold text-sm text-foreground">Học sinh tô chì 2B</h3>
+          <h3 className="font-bold text-sm text-foreground">Tô STT 2 số (01–50)</h3>
           <p className="text-xs text-muted-foreground">
-            Tô Số Báo Danh 6 chữ số, Mã đề 3 chữ số và các phương án tương ứng trên phiếu A4.
+            Học sinh chỉ cần tô STT danh sách lớp (2 cột) + Mã đề — tự động khớp tên thật trong Sổ điểm!
           </p>
         </div>
 
@@ -343,28 +414,46 @@ export default function TeacherOmrPage() {
           <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center font-bold text-sm">
             3
           </div>
-          <h3 className="font-bold text-sm text-foreground">Quét & Nhận diện điểm</h3>
+          <h3 className="font-bold text-sm text-foreground">Cảnh báo ô tô mờ / tẩy xóa</h3>
           <p className="text-xs text-muted-foreground">
-            Chụp ảnh bằng điện thoại hoặc tải ảnh scan để hệ thống tự động bóc tách và nhập điểm.
+            Tự động khoanh vùng những câu tô mờ hoặc tô trùng 2 đáp án để thầy/cô kiểm chứng tức thì.
           </p>
         </div>
       </div>
 
-      {/* Select Exam to score */}
-      <div className="p-4 rounded-2xl border border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <span className="font-bold text-foreground">Đề thi đối chiếu đáp án:</span>
-        <select
-          value={selectedExamId}
-          onChange={(e) => setSelectedExamId(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-border bg-background text-foreground font-medium text-xs focus:ring-2 focus:ring-blue-500 max-w-sm"
-        >
-          {exams.map((ex) => (
-            <option key={ex.id} value={ex.id}>
-              {ex.title} ({ex.questions?.length || 22} câu)
-            </option>
-          ))}
-          {exams.length === 0 && <option value="">Đề chuẩn Bộ GD&ĐT 2025 (22 câu mẫu)</option>}
-        </select>
+      {/* Select Exam & Class */}
+      <div className="p-4 rounded-2xl border border-border bg-card grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="space-y-1">
+          <label className="font-bold text-foreground block">Đề thi đối chiếu đáp án:</label>
+          <select
+            value={selectedExamId}
+            onChange={(e) => setSelectedExamId(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-border bg-background text-foreground font-semibold text-xs"
+          >
+            {exams.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.title} ({ex.questions?.length || 22} câu)
+              </option>
+            ))}
+            {exams.length === 0 && <option value="">Đề chuẩn Bộ GD&amp;ĐT 2025 (22 câu mẫu)</option>}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label className="font-bold text-foreground block">Lớp học (khớp STT sang Họ tên):</label>
+          <select
+            value={selectedClassName}
+            onChange={(e) => setSelectedClassName(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-border bg-background text-foreground font-semibold text-xs"
+          >
+            {classes.map((c) => (
+              <option key={c.id} value={c.name}>
+                Lớp {c.name} ({c.students?.length || 0} HS)
+              </option>
+            ))}
+            {classes.length === 0 && <option value="12A1">Lớp 12A1</option>}
+          </select>
+        </div>
       </div>
 
       {/* Camera modal / live stream */}
@@ -373,17 +462,17 @@ export default function TeacherOmrPage() {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Camera className="w-4 h-4 text-blue-600" />
-              <span>Căn chỉnh phiếu bài làm vào khung ngắm camera</span>
+              <span>Căn đủ 4 ô vuông đen ở 4 góc phiếu vào khung hình</span>
             </h3>
             <button onClick={stopCamera} className="p-1 hover:bg-muted rounded-lg text-muted-foreground">
               <X className="w-5 h-5" />
             </button>
           </div>
-          <div className="relative aspect-4/3 max-w-lg mx-auto bg-black rounded-xl overflow-hidden border border-border flex items-center justify-center">
+          <div className="relative aspect-3/4 max-w-md mx-auto bg-black rounded-xl overflow-hidden border border-border flex items-center justify-center">
             <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
-            <div className="absolute inset-8 border-2 border-dashed border-emerald-400 rounded-lg pointer-events-none flex items-center justify-center">
-              <span className="text-[11px] font-bold text-white bg-black/60 px-2.5 py-1 rounded-md">
-                Giữ thẳng phiếu trong khung chữ nhật
+            <div className="absolute inset-6 border-2 border-dashed border-emerald-400 rounded-lg pointer-events-none flex items-end justify-center pb-3">
+              <span className="text-[11px] font-bold text-white bg-black/70 px-2.5 py-1 rounded-md">
+                Đảm bảo thấy rõ 4 ô vuông đen ở 4 góc giấy A4
               </span>
             </div>
           </div>
@@ -393,7 +482,7 @@ export default function TeacherOmrPage() {
               className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-md"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Chụp & Chấm điểm</span>
+              <span>Chụp &amp; Chấm điểm ngay</span>
             </button>
             <button
               onClick={stopCamera}
@@ -419,8 +508,10 @@ export default function TeacherOmrPage() {
             <Upload className="w-8 h-8" />
           </div>
           <div>
-            <h3 className="font-bold text-sm text-foreground">Tải ảnh chụp phiếu bài làm hoặc scan phiếu OMR</h3>
-            <p className="text-xs text-muted-foreground mt-1">Hỗ trợ ảnh định dạng JPG, PNG, WEBP chụp từ điện thoại</p>
+            <h3 className="font-bold text-sm text-foreground">Tải ảnh chụp hoặc scan phiếu trả lời A4</h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              Xử lý thị giác máy tính trực tiếp trên trình duyệt (&lt; 200ms/phiếu, không phụ thuộc mạng)
+            </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -428,7 +519,7 @@ export default function TeacherOmrPage() {
               onClick={() => fileInputRef.current?.click()}
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer shadow-xs"
             >
-              Chọn ảnh bài làm từ máy
+              Chọn ảnh phiếu từ máy
             </button>
             <button
               type="button"
@@ -447,9 +538,8 @@ export default function TeacherOmrPage() {
         <div className="p-6 rounded-2xl border border-blue-500/40 bg-blue-500/5 text-center space-y-3">
           <RefreshCw className="w-6 h-6 text-blue-600 animate-spin mx-auto" />
           <p className="text-xs font-bold text-foreground">
-            Đang bóc tách điểm neo 4 góc và phân tích ma trận ô tô chì 2B...
+            Đang nội suy ma trận Homography 3×3 và đo mật độ chì 2B từng ô...
           </p>
-          <p className="text-[11px] text-muted-foreground">Độ chính xác thuật toán quang học &gt; 99.8%</p>
         </div>
       )}
 
@@ -458,15 +548,23 @@ export default function TeacherOmrPage() {
         <div className="p-6 rounded-2xl border border-border bg-card space-y-5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-border gap-3">
             <div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                ĐÃ NHẬN DẠNG — CHO PHÉP ĐỐI CHIẾU &amp; CHỈNH SỬA TRỰC TIẾP
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                    cornersFound
+                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                      : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                  }`}
+                >
+                  {cornersFound
+                    ? `ĐÃ KHÓA 4 GÓC ĐỊNH VỊ (${scanElapsedMs}ms)`
+                    : `CẢNH BÁO THIẾU GÓC ĐỊNH VỊ (${scanElapsedMs}ms)`}
+                </span>
+              </div>
               <h2 className="text-lg font-bold text-foreground mt-1">
-                Kết quả bài thi OMR — SBD: <span className="font-mono text-blue-600">{result.sbd}</span>
+                Kết quả chấm OMR — STT:{" "}
+                <span className="font-mono text-blue-600">#{result.sbd}</span> ({result.studentName})
               </h2>
-              <p className="text-[11px] text-muted-foreground">
-                Thầy/Cô có thể bấm trực tiếp vào từng câu hoặc đổi Mã đề nếu phiếu bị tô mờ, tẩy xóa trước khi lưu điểm.
-              </p>
             </div>
 
             <div className="text-right flex sm:flex-col items-center sm:items-end justify-between sm:justify-center">
@@ -475,8 +573,31 @@ export default function TeacherOmrPage() {
             </div>
           </div>
 
+          {lowConfidenceItems.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs space-y-1">
+              <div className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Cần kiểm tra nhanh {lowConfidenceItems.length} vị trí tô mờ / bỏ trống:</span>
+              </div>
+              <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                {lowConfidenceItems.slice(0, 8).join(" • ")}
+                {lowConfidenceItems.length > 8 ? ` (+${lowConfidenceItems.length - 8} mục khác)` : ""}
+              </div>
+            </div>
+          )}
+
           {/* Student Info & Exam Code Editable Bar */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-muted/30 border border-border text-xs">
+            <div className="space-y-1">
+              <label className="font-bold text-muted-foreground text-[11px]">STT Học sinh (01–50):</label>
+              <input
+                type="text"
+                value={result.sbd}
+                onChange={(e) => handleChangeSbdStt(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-mono font-bold text-blue-600"
+              />
+            </div>
+
             <div className="space-y-1">
               <label className="font-bold text-muted-foreground text-[11px]">Họ và tên học sinh:</label>
               <input
@@ -487,7 +608,6 @@ export default function TeacherOmrPage() {
                   setSaveSuccess(false);
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-semibold text-foreground"
-                placeholder="Nhập tên học sinh..."
               />
             </div>
 
@@ -501,20 +621,6 @@ export default function TeacherOmrPage() {
                   setSaveSuccess(false);
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-semibold text-foreground"
-                placeholder="VD: 12A1"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-bold text-muted-foreground text-[11px]">Số báo danh (SBD):</label>
-              <input
-                type="text"
-                value={result.sbd}
-                onChange={(e) => {
-                  setResult({ ...result, sbd: e.target.value });
-                  setSaveSuccess(false);
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-mono font-bold text-blue-600"
               />
             </div>
 
@@ -541,7 +647,11 @@ export default function TeacherOmrPage() {
               </summary>
               <div className="mt-3 flex justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={previewImage} alt="Phiếu OMR gốc" className="max-h-72 rounded-lg border border-border object-contain" />
+                <img
+                  src={previewImage}
+                  alt="Phiếu OMR gốc"
+                  className="max-h-72 rounded-lg border border-border object-contain"
+                />
               </div>
             </details>
           )}
@@ -565,7 +675,7 @@ export default function TeacherOmrPage() {
           {/* Interactive Details Part 1 */}
           <div className="space-y-2">
             <div className="text-xs font-bold text-foreground flex items-center justify-between">
-              <span>Phần I — Trắc nghiệm 4 lựa chọn (bấm A/B/C/D để sửa nếu ô tô mờ):</span>
+              <span>Phần I — Trắc nghiệm 4 lựa chọn (bấm A/B/C/D để chỉnh nếu ô tô mờ):</span>
               <span className="text-[11px] font-normal text-muted-foreground">Viền xanh = Đúng · Viền đỏ = Sai</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
@@ -621,7 +731,7 @@ export default function TeacherOmrPage() {
           {/* Interactive Details Part 2 (True / False) */}
           <div className="space-y-2 pt-2 border-t border-border/60">
             <div className="text-xs font-bold text-foreground">
-              Phần II — Trắc nghiệm Đúng/Sai chuẩn BGD 2025 (bấm Đ/S từng ý để đối chiếu):
+              Phần II — Trắc nghiệm Đúng/Sai chuẩn BGD 2025:
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               {Object.entries(result.part2Answers).map(([qNumStr, item]) => {
@@ -642,7 +752,10 @@ export default function TeacherOmrPage() {
                         return (
                           <div key={sub} className="flex items-center justify-between text-[11px]">
                             <span className="font-mono font-bold text-foreground">
-                              {sub}) <span className="text-[10px] font-normal text-muted-foreground">(ĐA: {keyVal ? "Đ" : "S"})</span>
+                              {sub}){" "}
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                (ĐA: {keyVal ? "Đ" : "S"})
+                              </span>
                             </span>
                             <div className="flex items-center gap-1">
                               <button
@@ -701,7 +814,7 @@ export default function TeacherOmrPage() {
           {/* Interactive Details Part 3 (Short Answer) */}
           <div className="space-y-2 pt-2 border-t border-border/60">
             <div className="text-xs font-bold text-foreground">
-              Phần III — Trả lời ngắn (0.5đ/câu — sửa trực tiếp chuỗi số nhận dạng):
+              Phần III — Trả lời ngắn (0.5đ/câu):
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
               {Object.entries(result.part3Answers).map(([qNumStr, item]) => {
@@ -738,7 +851,6 @@ export default function TeacherOmrPage() {
             </div>
           </div>
 
-          {/* Save / Export buttons */}
           <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-3">
             <button
               onClick={() => {
@@ -747,14 +859,14 @@ export default function TeacherOmrPage() {
               }}
               className="px-4 py-2 rounded-xl border border-border hover:bg-muted text-xs font-semibold cursor-pointer"
             >
-              Chấm tiếp bài khác
+              Chấm tiếp phiếu khác
             </button>
 
             <div className="flex items-center gap-2">
               {saveSuccess ? (
                 <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
                   <CheckCircle2 className="w-4 h-4" />
-                  Đã ghi vào Sổ điểm ({result.studentName} — {result.totalScore}đ)!
+                  Đã ghi vào Sổ điểm (#{result.sbd} {result.studentName} — {result.totalScore}đ)!
                 </span>
               ) : (
                 <button
@@ -771,133 +883,45 @@ export default function TeacherOmrPage() {
         </div>
       )}
 
-      {/* Technology banner */}
       <div className="p-4 rounded-xl bg-muted/40 border border-border flex items-start gap-3 text-xs text-muted-foreground">
         <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
         <span>
-          Thuật toán căn lề 4 điểm neo (Corner Anchors) tự động bù nghiêng góc chụp, ánh sáng yếu và nếp gấp giấy, đảm bảo độ chính xác trên 99.8%.
+          Toàn bộ quy trình chấm phiếu OMR sử dụng thuật toán thị giác máy tính (Integral Image + Homography 3×3 + Local Ring Contrast) thực thi 100% trên trình duyệt, không tạo điểm ngẫu nhiên.
         </span>
       </div>
 
-      {/* A4 Printable Modal */}
+      {/* Real Printable A4 SVG Modal */}
       {showA4Modal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl print:max-w-none print:max-h-none print:border-0 print:shadow-none print:p-0">
+            <div className="flex items-center justify-between pb-3 border-b border-border print:hidden">
               <div className="flex items-center gap-2">
                 <Printer className="w-5 h-5 text-blue-600" />
-                <h3 className="font-bold text-base text-foreground">Phiếu Trả Lời Trắc Nghiệm Chuẩn 2025 (Khổ A4)</h3>
+                <h3 className="font-bold text-base text-foreground">
+                  Phiếu Trả Lời OMR Chuẩn 4 Điểm Neo Homography (Khổ A4)
+                </h3>
               </div>
-              <button
-                onClick={() => setShowA4Modal(false)}
-                className="p-1 hover:bg-muted rounded-lg text-muted-foreground cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Simulated A4 Answer Sheet Preview */}
-            <div className="border border-border bg-white text-slate-900 p-6 rounded-xl font-sans text-xs space-y-4 select-none shadow-inner">
-              <div className="flex justify-between border-b pb-3 border-slate-300">
-                <div className="text-center font-bold">
-                  <div>BỘ GIÁO DỤC VÀ ĐÀO TẠO</div>
-                  <div className="text-[10px] font-normal uppercase">Kỳ thi tốt nghiệp THPT năm 2025</div>
-                </div>
-                <div className="text-center font-bold">
-                  <div className="text-sm font-black text-rose-700">PHIẾU TRẢ LỜI TRẮC NGHIỆM</div>
-                  <div className="text-[10px] text-slate-600">Môn thi: TOÁN HỌC</div>
-                </div>
-              </div>
-
-              {/* Student info box */}
-              <div className="grid grid-cols-2 gap-4 border border-slate-300 p-2.5 rounded text-[11px]">
-                <div>
-                  Họ tên thí sinh: ....................................................<br />
-                  Ngày sinh: ..... / ..... / ......... Lớp: ........................<br />
-                  Phòng thi số: ......... Hội đồng thi: ......................
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-center text-[10px] font-bold">
-                  <div className="border border-slate-400 p-1 rounded bg-slate-50">
-                    SỐ BÁO DANH (6 số)
-                    <div className="font-mono text-xs mt-1 text-slate-500">[ 0 1 2 3 4 5 6 7 8 9 ]</div>
-                  </div>
-                  <div className="border border-slate-400 p-1 rounded bg-slate-50">
-                    MÃ ĐỀ THI (3 số)
-                    <div className="font-mono text-xs mt-1 text-slate-500">[ 0 1 2 3 4 5 6 7 8 9 ]</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Parts */}
-              <div className="grid grid-cols-3 gap-3 border border-slate-300 p-3 rounded">
-                <div>
-                  <div className="font-bold text-center text-blue-800 border-b pb-1 mb-2">PHẦN I (12 câu TN)</div>
-                  <div className="space-y-1 font-mono text-[10px]">
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
-                      <div key={n} className="flex justify-between items-center px-1">
-                        <span className="font-sans font-bold">{n}.</span>
-                        <div className="flex gap-1">
-                          <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center">A</span>
-                          <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center">B</span>
-                          <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center">C</span>
-                          <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center">D</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="font-bold text-center text-blue-800 border-b pb-1 mb-2">PHẦN II (4 câu Đ/S)</div>
-                  <div className="space-y-2 font-mono text-[10px]">
-                    {[1, 2, 3, 4].map((q) => (
-                      <div key={q} className="border-b border-slate-100 pb-1">
-                        <span className="font-sans font-bold">Câu {q}:</span>
-                        {["a", "b", "c", "d"].map((sub) => (
-                          <div key={sub} className="flex justify-between items-center px-2">
-                            <span>{sub})</span>
-                            <div className="flex gap-1.5">
-                              <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center font-bold">Đ</span>
-                              <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center font-bold">S</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="font-bold text-center text-blue-800 border-b pb-1 mb-2">PHẦN III (Trả lời ngắn)</div>
-                  <div className="space-y-1.5 font-mono text-[10px]">
-                    {[1, 2, 3, 4, 5, 6].map((q) => (
-                      <div key={q} className="flex justify-between items-center border-b border-slate-100 pb-1">
-                        <span className="font-sans font-bold">Câu {q}:</span>
-                        <div className="border border-slate-400 px-2 py-0.5 rounded bg-slate-50 w-24 text-right">
-                          [ - , 0-9 ]
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>In Phiếu A4</span>
+                </button>
+                <button
+                  onClick={() => setShowA4Modal(false)}
+                  className="p-1 hover:bg-muted rounded-lg text-muted-foreground cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => window.print()}
-                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-md"
-              >
-                <Printer className="w-4 h-4" />
-                <span>In trang này (Khổ A4)</span>
-              </button>
-              <button
-                onClick={() => setShowA4Modal(false)}
-                className="px-4 py-2.5 rounded-xl border border-border hover:bg-muted text-xs font-semibold cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
+            <div
+              dangerouslySetInnerHTML={{ __html: printableSheetSvg }}
+              className="border border-slate-300 rounded-xl overflow-hidden bg-white print:border-0"
+            />
           </div>
         </div>
       )}

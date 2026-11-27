@@ -1,23 +1,94 @@
 import { Exam, Question } from "./types";
 import { toPublicQuestion } from "./sanitize";
-import { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine } from "./core/game-engine";
+import { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes } from "./core/game-engine";
 
 export type PublicQuestion = ReturnType<typeof toPublicQuestion>;
 
-export { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine };
+export { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes };
 
-export type GameMode = "arena" | "bomb" | "farm" | "race" | "golden_bell" | "dance" | "cyber_gates";
+export type GameMode = "arena" | "bomb" | "race" | "golden_bell" | "mystery_box" | "cyber_gates";
+export type GameControlMode = "mobile_pin" | "tv_teams" | "plickers_class";
+export type GamePacingMode = "synchronized" | "rush" | "untimed";
 export type RoomState = "lobby" | "question" | "reveal" | "ended";
+export type TeamId = "team_1" | "team_2" | "team_3" | "team_4";
+export type RushPowerUpKind = "double" | "shield" | "steal_15" | "freeze";
+export type RoomControlCommand =
+  | "start"
+  | "next"
+  | "reveal"
+  | "end"
+  | "pause"
+  | "resume"
+  | "add_time"
+  | "rescue";
+
+export interface TeamScoreSummary {
+  id: TeamId;
+  label: string;
+  color: string;
+  score: number;
+  memberCount: number;
+}
+
+export interface HardestQuestionSummary {
+  questionIndex: number;
+  text: string;
+  options?: Array<{ id: string; text: string }>;
+  correctAnswer: string;
+  explanation?: string;
+  wrongCount: number;
+  totalAttempts: number;
+  wrongRate: number;
+}
+
+export type MysteryBoxItemKind =
+  | "bonus_200"
+  | "bonus_300"
+  | "double"
+  | "steal_25"
+  | "swap"
+  | "shield"
+  | "bomb";
+
+export interface MysteryBoxItem {
+  index: number;
+  kind: MysteryBoxItemKind;
+  label: string;
+  opened: boolean;
+  openedBy?: string;
+}
+
+export interface RoomCreateOptions {
+  controlMode?: GameControlMode;
+  pacingMode?: GamePacingMode;
+  rushDurationSec?: number;
+  teamMode?: boolean;
+  arcadeGameId?: string;
+  arcadeQuestionCount?: number;
+  className?: string;
+  initialRoster?: Array<{ stt: number; name: string }>;
+  questionTimers?: Record<string, number>;
+}
 
 export interface GamePlayer {
   id: string;
+  studentStt?: number;
   name: string;
   avatar?: string;
+  teamId?: TeamId;
   score: number;
   streak: number;
   lives: number;
   crops: number;
   correctCount: number;
+  answeredCount?: number;
+  hasShield?: boolean;
+  powerUp?: RushPowerUpKind;
+  doubleNext?: boolean;
+  frozenUntil?: number;
+  pendingBoxOpens?: number;
+  rushQuestionIndex?: number;
+  lastEventAt?: number;
   lastAnswer?: { questionIndex: number; answer?: unknown; isCorrect: boolean; earnedScore: number };
 }
 
@@ -25,7 +96,14 @@ export interface GameRoom {
   pin: string;
   examId: string;
   examTitle: string;
+  className?: string;
   mode: GameMode;
+  controlMode?: GameControlMode;
+  pacingMode?: GamePacingMode;
+  rushDurationSec?: number;
+  rushStartedAt?: number;
+  teamMode?: boolean;
+  questionStats?: Record<number, { correct: number; wrong: number }>;
   state: RoomState;
   currentQuestionIndex: number;
   totalQuestions: number;
@@ -33,6 +111,12 @@ export interface GameRoom {
   maxBossHp: number;
   timeLimitSec: number;
   questionStartedAt: number;
+  bonusTimeMs?: number;
+  isPaused?: boolean;
+  pausedRemainingMs?: number;
+  lastRescuedAt?: number;
+  lastEventBanner?: string;
+  mysteryBoxes?: MysteryBoxItem[];
   players: Record<string, GamePlayer>;
   questions: Question[];
   winner?: "class" | "boss";
@@ -40,7 +124,26 @@ export interface GameRoom {
 }
 
 export interface PlayerView
-  extends Pick<GamePlayer, "id" | "name" | "avatar" | "score" | "streak" | "lives" | "crops" | "correctCount"> {
+  extends Pick<
+    GamePlayer,
+    | "id"
+    | "studentStt"
+    | "name"
+    | "avatar"
+    | "teamId"
+    | "score"
+    | "streak"
+    | "lives"
+    | "crops"
+    | "correctCount"
+    | "answeredCount"
+    | "hasShield"
+    | "powerUp"
+    | "doubleNext"
+    | "frozenUntil"
+    | "pendingBoxOpens"
+    | "rushQuestionIndex"
+  > {
   answered: boolean;
   lastCorrect?: boolean;
   lastEarned?: number;
@@ -51,20 +154,37 @@ export interface RoomView {
   pin: string;
   examId: string;
   examTitle: string;
+  className?: string;
   mode: GameMode;
+  controlMode: GameControlMode;
+  pacingMode: GamePacingMode;
+  rushDurationSec?: number;
+  teamMode?: boolean;
+  teamScores?: TeamScoreSummary[];
+  hardestQuestions?: HardestQuestionSummary[];
   state: RoomState;
   currentQuestionIndex: number;
   totalQuestions: number;
   bossHp: number;
   maxBossHp: number;
   timeLimitSec: number;
+  isPaused: boolean;
   remainingMs: number;
   serverNow: number;
   question: PublicQuestion | null;
+  rushQuestions?: PublicQuestion[];
   correct?: unknown;
   explanation?: string;
   optionCounts?: Record<string, number>;
   players: PlayerView[];
+  mysteryBoxes?: Array<{
+    index: number;
+    opened: boolean;
+    openedBy?: string;
+    kind?: MysteryBoxItemKind;
+    label?: string;
+  }>;
+  lastEventBanner?: string;
   farmCrops: number;
   winner?: "class" | "boss";
 }
@@ -75,11 +195,14 @@ export interface RoomView {
 export const subscribeRoom = (pin: string, cb: (view: RoomView) => void): (() => void) =>
   gameEngine.subscribe(pin, cb);
 
-export const createRoomFromExam = (exam: Exam, mode: GameMode): GameRoom =>
-  gameEngine.buildRoomFromExam(exam, mode);
+export const createRoomFromExam = (exam: Exam, mode: GameMode, opts?: RoomCreateOptions): GameRoom =>
+  gameEngine.buildRoomFromExam(exam, mode, opts);
 
-export const createGameRoom = (examId: string, mode: GameMode): Promise<GameRoom> =>
-  gameEngine.createRoom(examId, mode);
+export const createGameRoom = (
+  examId: string,
+  mode: GameMode,
+  opts?: RoomCreateOptions
+): Promise<GameRoom> => gameEngine.createRoom(examId, mode, opts);
 
 export const getGameRoom = (pin: string): Promise<GameRoom | undefined> =>
   gameEngine.getRoom(pin);
@@ -94,9 +217,11 @@ export const joinGameRoom = (
   pin: string,
   playerName: string,
   avatar?: string,
-  existingId?: string
+  existingId?: string,
+  studentStt?: number,
+  teamId?: TeamId
 ): Promise<{ player: GamePlayer; room: GameRoom }> =>
-  gameEngine.joinRoom(pin, playerName, avatar, existingId);
+  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId);
 
 export const submitPlayerAnswer = (
   pin: string,
@@ -105,7 +230,20 @@ export const submitPlayerAnswer = (
   answer: unknown
 ) => gameEngine.submitAnswer(pin, playerId, questionIndex, answer);
 
+export const openMysteryBoxInRoom = (
+  pin: string,
+  playerId: string,
+  boxIndex: number,
+  targetPlayerId?: string
+) => gameEngine.openMysteryBox(pin, playerId, boxIndex, targetPlayerId);
+
+export const activateRushPowerUpInRoom = (
+  pin: string,
+  playerId: string
+) => gameEngine.usePowerUp(pin, playerId);
+
 export const updateRoomControl = (
   pin: string,
-  action: "start" | "next" | "reveal" | "end"
-): Promise<GameRoom> => gameEngine.controlRoom(pin, action);
+  action: RoomControlCommand,
+  payload?: { seconds?: number; reviveCount?: number }
+): Promise<GameRoom> => gameEngine.controlRoom(pin, action, payload);

@@ -73,6 +73,7 @@ test("shuffler: shuffleExam re-orders deterministically and remaps correctAnswer
   // Different codes produce different variants
   assert.equal(v101.code, "101");
   assert.equal(v102.code, "102");
+  assert.equal(v103.code, "103");
 
   // Check that correctAnswer for Q1 in v102 still points to option with text "2"
   const q1InV102 = v102.questions.find((q) => q.id === "q1");

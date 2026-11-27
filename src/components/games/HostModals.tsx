@@ -137,7 +137,7 @@ export function HostBonusPointsModal({
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-emerald-400" />
-            <h3 className="font-bold text-sm text-white">Cộng điểm thưởng vào Sổ điểm lớp</h3>
+            <h3 className="font-bold text-sm text-white">Thưởng Sao ĐGTX vào Sổ điểm lớp (Không tạo cột rác)</h3>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-white p-1 cursor-pointer">
             <X className="w-4 h-4" />
@@ -147,13 +147,13 @@ export function HostBonusPointsModal({
         {bonusSuccess ? (
           <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-800 text-center space-y-2">
             <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
-            <div className="font-bold text-sm text-emerald-300">Đã cộng điểm vào Sổ điểm thành công!</div>
-            <p className="text-xs text-emerald-400/80">Điểm đã được ghi nhận trong danh sách lớp {selectedClass}.</p>
+            <div className="font-bold text-sm text-emerald-300">Đã cộng Sao ĐGTX thành công!</div>
+            <p className="text-xs text-emerald-400/80">Sao thưởng đã được ghi vào Nhật ký ĐGTX của lớp {selectedClass}.</p>
           </div>
         ) : (
           <div className="space-y-4 text-xs text-slate-300">
             <div className="space-y-1.5">
-              <label className="font-bold text-white">1. Chọn lớp học nhận điểm:</label>
+              <label className="font-bold text-white">1. Chọn lớp học nhận Sao ĐGTX:</label>
               {availableClasses.length > 0 ? (
                 <select
                   value={selectedClass}
@@ -172,13 +172,13 @@ export function HostBonusPointsModal({
             </div>
 
             <div className="space-y-2 pt-1">
-              <label className="font-bold text-white">2. Mức điểm thưởng (thang 10):</label>
+              <label className="font-bold text-white">2. Số Sao ĐGTX thưởng theo thứ hạng (⭐):</label>
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
                   <span className="text-[11px] text-amber-400 font-bold">🥇 Hạng 1 (Top 1)</span>
                   <input
                     type="number"
-                    step="0.5"
+                    step="1"
                     min="0"
                     max="10"
                     value={top1Bonus}
@@ -190,7 +190,7 @@ export function HostBonusPointsModal({
                   <span className="text-[11px] text-slate-300 font-bold">🥈 Hạng 2 (Top 2)</span>
                   <input
                     type="number"
-                    step="0.5"
+                    step="1"
                     min="0"
                     max="10"
                     value={top2Bonus}
@@ -202,7 +202,7 @@ export function HostBonusPointsModal({
                   <span className="text-[11px] text-amber-600 font-bold">🥉 Hạng 3 (Top 3)</span>
                   <input
                     type="number"
-                    step="0.5"
+                    step="1"
                     min="0"
                     max="10"
                     value={top3Bonus}
@@ -211,10 +211,10 @@ export function HostBonusPointsModal({
                   />
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <span className="text-[11px] text-slate-400 font-bold">🎖️ Học sinh còn lại</span>
+                  <span className="text-[11px] text-slate-400 font-bold">🎖️ Các bạn còn lại</span>
                   <input
                     type="number"
-                    step="0.5"
+                    step="1"
                     min="0"
                     max="10"
                     value={otherBonus}

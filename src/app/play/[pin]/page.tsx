@@ -13,8 +13,10 @@ import {
   Heart,
   Volume2,
   VolumeX,
+  Gift,
+  Shield,
 } from "lucide-react";
-import { RoomView, PlayerView } from "@/lib/game-store";
+import { RoomView, PlayerView, PublicQuestion } from "@/lib/game-store";
 import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
 import { CyberShieldTray } from "@/components/games/CyberGatesView";
 import { playSfx, launchConfetti, triggerHaptic, setSoundMuted } from "@/lib/effects";
@@ -33,6 +35,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
   const searchParams = useSearchParams();
   const initialName = searchParams.get("name") || "";
   const initialAvatar = searchParams.get("avatar") || "fox";
+  const initialStt = searchParams.get("stt") ? Number(searchParams.get("stt")) : undefined;
 
   const [room, setRoom] = useState<RoomView | null>(null);
   const [player, setPlayer] = useState<PlayerView | null>(null);
@@ -45,6 +48,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
   const [shortAnswerInput, setShortAnswerInput] = useState("");
   const [tfAnswers, setTfAnswers] = useState<Record<string, boolean>>({});
   const [studentClueOpen, setStudentClueOpen] = useState(false);
+  const [rushFeedback, setRushFeedback] = useState<{
+    isCorrect: boolean;
+    earnedScore: number;
+    explanation?: string;
+    correctAnswer?: string;
+  } | null>(null);
+  const [boxToast, setBoxToast] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
   const toggleSound = () => {
@@ -66,6 +76,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
           body: JSON.stringify({
             action: "join",
             playerId: savedId || undefined,
+            studentStt: initialStt,
             playerName: initialName || (savedId ? "Học sinh" : `Học sinh ${Math.floor(10 + Math.random() * 90)}`),
             avatar: initialAvatar,
           }),
@@ -88,7 +99,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
     };
 
     join();
-  }, [pin, initialName, initialAvatar]);
+  }, [pin, initialName, initialAvatar, initialStt]);
 
   // 2. Real-time updates via SSE with fallback polling
   useEffect(() => {
@@ -142,6 +153,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
       es?.close();
       if (fallbackTimer) clearInterval(fallbackTimer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin, player?.id]);
 
   // Reset answers when question advances
@@ -187,26 +199,32 @@ function PlaySessionContent({ pin }: { pin: string }) {
     prevRoomState.current = room.state;
   }, [room, player]);
 
-  // Countdown timer (client-side, synced with server remainingMs)
+  // Countdown timer (client-side, synced with server remainingMs, pause & +time)
   const [countdown, setCountdown] = useState<number>(0);
   useEffect(() => {
-    if (!room || room.state !== "question") { setCountdown(0); return; }
-    // Initialise from server-provided remainingMs so client never drifts by more than 1 tick
+    if (!room || room.state !== "question") {
+      setCountdown(0);
+      return;
+    }
     setCountdown(Math.ceil((room.remainingMs ?? 0) / 1000));
+    if (room.isPaused || room.pacingMode === "untimed" || room.timeLimitSec === 0) return;
     const interval = setInterval(() => {
       setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room?.currentQuestionIndex, room?.state]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.currentQuestionIndex, room?.state, room?.isPaused, room?.remainingMs, room?.pacingMode]);
 
-  // Submit Answer
+  // Submit Answer (supports both Synchronized and Blooket Time Rush)
   const handleAnswer = async (ans: unknown) => {
-    if (!player || !room || hasSubmittedThisQ || room.state !== "question") return;
+    const isRush = room?.pacingMode === "rush";
+    if (!player || !room || room.state !== "question" || room.isPaused) return;
+    if (!isRush && hasSubmittedThisQ) return;
 
+    const qIdx = isRush ? (player.rushQuestionIndex ?? 0) : room.currentQuestionIndex;
     triggerHaptic("tap");
     setSelectedAnswer(ans);
-    setHasSubmittedThisQ(true);
+    if (!isRush) setHasSubmittedThisQ(true);
 
     try {
       const res = await fetch(`/api/games/rooms/${pin}`, {
@@ -215,7 +233,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
         body: JSON.stringify({
           action: "answer",
           playerId: player.id,
-          questionIndex: room.currentQuestionIndex,
+          questionIndex: qIdx,
           answer: ans,
         }),
       });
@@ -223,12 +241,23 @@ function PlaySessionContent({ pin }: { pin: string }) {
       if (data.success && data.room) {
         if (typeof data.isCorrect === "boolean") {
           triggerHaptic(data.isCorrect ? "correct" : "wrong");
+          playSfx(data.isCorrect ? "correct" : "wrong");
         }
         setRoom(data.room);
         const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
         if (me) setPlayer(me);
+        if (isRush) {
+          setShortAnswerInput("");
+          setTfAnswers({});
+          setSelectedAnswer(null);
+          setRushFeedback({
+            isCorrect: Boolean(data.isCorrect),
+            earnedScore: Number(data.earnedScore) || 0,
+            explanation: data.explanation,
+            correctAnswer: data.correctAnswer ? String(data.correctAnswer) : undefined,
+          });
+        }
       } else {
-        // Unlock button if submission failed so student can retry
         setHasSubmittedThisQ(false);
         if (data.error) alert(data.error);
       }
@@ -236,6 +265,32 @@ function PlaySessionContent({ pin }: { pin: string }) {
       setHasSubmittedThisQ(false);
       console.error(e);
     }
+  };
+
+  const handleOpenMysteryBox = async (boxIndex: number) => {
+    if (!player || !room) return;
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "open_box",
+          playerId: player.id,
+          boxIndex,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        playSfx("victory");
+        setBoxToast(data.banner || "Đã mở Hộp Bí Ẩn!");
+        setRoom(data.room);
+        const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
+        if (me) setPlayer(me);
+        setTimeout(() => setBoxToast(null), 3500);
+      } else if (data.error) {
+        alert(data.error);
+      }
+    } catch {}
   };
 
   if (loading) {
@@ -258,8 +313,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
     );
   }
 
-  const currentQ = room.question;
-  // Bug fix: golden_bell cũng loại học sinh khi lives = 0
+  const isRushMode = room.pacingMode === "rush";
+  const currentQ: PublicQuestion | null =
+    isRushMode && room.rushQuestions && room.rushQuestions.length > 0
+      ? room.rushQuestions[(player.rushQuestionIndex ?? 0) % room.rushQuestions.length]
+      : room.question;
   const isEliminated = (room.mode === "bomb" || room.mode === "golden_bell") && (player.lives ?? 3) <= 0;
 
   // ==========================================
@@ -300,6 +358,56 @@ function PlaySessionContent({ pin }: { pin: string }) {
           <div className="p-4 rounded-2xl bg-slate-900/90 border border-indigo-500/30 text-xs text-indigo-200 max-w-xs mx-auto leading-relaxed shadow-lg">
             👀 Thấy tên mình trên màn hình máy chiếu của Thầy/Cô chưa? Hãy quan sát máy chiếu để sẵn sàng trả lời!
           </div>
+
+          {room.teamMode && (
+            <div className="max-w-xs mx-auto p-3.5 rounded-2xl bg-slate-900/95 border border-amber-500/40 space-y-2.5 text-left">
+              <div className="text-xs font-black text-amber-300 text-center uppercase tracking-wider">
+                🚩 Chọn Tổ thi đấu của em:
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: "team_1", label: "🔴 Tổ 1 (Đỏ)", cls: "border-rose-500 bg-rose-950/60 text-rose-200" },
+                  { id: "team_2", label: "🔵 Tổ 2 (Xanh)", cls: "border-blue-500 bg-blue-950/60 text-blue-200" },
+                  { id: "team_3", label: "🟡 Tổ 3 (Vàng)", cls: "border-amber-500 bg-amber-950/60 text-amber-200" },
+                  { id: "team_4", label: "🟣 Tổ 4 (Tím)", cls: "border-purple-500 bg-purple-950/60 text-purple-200" },
+                ] as const).map((t) => {
+                  const active = player.teamId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await fetch(`/api/games/rooms/${pin}`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "join",
+                              playerId: player.id,
+                              playerName: player.name,
+                              avatar: player.avatar,
+                              studentStt: player.studentStt,
+                              teamId: t.id,
+                            }),
+                          });
+                          const d = await res.json();
+                          if (d.success && d.player && d.room) {
+                            setPlayer(d.player);
+                            setRoom(d.room);
+                          }
+                        } catch {}
+                      }}
+                      className={`py-2 px-2.5 rounded-xl border-2 text-xs font-black transition cursor-pointer ${
+                        active ? `${t.cls} ring-2 ring-white` : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="text-[11px] text-indigo-400/80">
@@ -380,14 +488,55 @@ function PlaySessionContent({ pin }: { pin: string }) {
                   {room.mode === "bomb"
                     ? "💥 Bạn bị nổ bom và mất 1 tim!"
                     : room.mode === "golden_bell"
-                    ? "🔔 Bạn bị loại khỏi sân đấu!"
-                    : room.mode === "dance"
-                    ? "Chuỗi combo bị phá vỡ! Lấy lại nhịp ở câu sau nhé!"
+                    ? "🔔 Bạn rời sàn thi đấu — chờ Thầy/Cô tung Phao Cứu Trợ!"
                     : "Đừng nản lòng, hãy tập trung bứt phá ở câu tiếp theo!"}
                 </p>
               </div>
             )}
           </div>
+
+          {/* Mystery Box Picker on Student Phone if earned */}
+          {room.mode === "mystery_box" && (player.pendingBoxOpens ?? 0) > 0 && room.mysteryBoxes && (
+            <div className="p-4 rounded-2xl bg-purple-950/90 border-2 border-amber-400 max-w-sm mx-auto space-y-2.5 text-left">
+              <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                <Gift className="w-4 h-4" />
+                <span>🎁 Em có {player.pendingBoxOpens} lượt mở Hộp Bí Ẩn! Chạm chọn 1 hộp:</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {room.mysteryBoxes.map((b) => (
+                  <button
+                    key={b.index}
+                    type="button"
+                    disabled={b.opened}
+                    onClick={() => handleOpenMysteryBox(b.index)}
+                    className={`py-2 rounded-xl text-xs font-black border ${
+                      b.opened
+                        ? "bg-slate-900 border-slate-800 text-slate-600"
+                        : "bg-gradient-to-br from-purple-600 to-indigo-600 border-amber-300 text-white cursor-pointer active:scale-95"
+                    }`}
+                  >
+                    {b.opened ? "Đã mở" : `#${b.index + 1}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {boxToast && (
+            <div className="p-3 rounded-xl bg-amber-500 text-slate-950 text-xs font-black max-w-xs mx-auto">
+              {boxToast}
+            </div>
+          )}
+
+          {/* KaTeX [HDG] Explanation directly on student phone */}
+          {room.explanation && (
+            <div className="p-3.5 rounded-2xl bg-slate-950/85 border border-white/20 max-w-md mx-auto text-left text-xs space-y-1">
+              <div className="font-black text-amber-300">💡 Hướng dẫn giải chi tiết:</div>
+              <div className="text-slate-100 leading-relaxed whitespace-pre-wrap">
+                <MathText content={room.explanation} />
+              </div>
+            </div>
+          )}
 
           {/* Rank & Score Banner */}
           <div className="p-4 rounded-2xl bg-black/40 border border-white/20 max-w-xs mx-auto space-y-1.5 backdrop-blur-md shadow-xl">
@@ -497,14 +646,66 @@ function PlaySessionContent({ pin }: { pin: string }) {
   // timerPct/timerColor computed from top-level countdown state
   const timerPct = room.timeLimitSec > 0 ? (countdown / room.timeLimitSec) * 100 : 0;
   const timerColor = timerPct > 50 ? "bg-emerald-500" : timerPct > 25 ? "bg-amber-500" : "bg-rose-500";
+  const isFrozen = Boolean(player.frozenUntil && room.serverNow < player.frozenUntil);
+
+  const POWERUP_META: Record<string, { label: string; cls: string }> = {
+    double: { label: "⚡ Kích hoạt Nhân đôi ×2", cls: "from-amber-500 to-orange-600 text-slate-950" },
+    shield: { label: "🛡️ Bật Khiên Bảo Vệ", cls: "from-cyan-500 to-blue-600 text-white" },
+    steal_15: { label: "🏴‍☠️ Cướp 15% điểm Top 1", cls: "from-rose-500 to-pink-600 text-white" },
+    freeze: { label: "❄️ Đóng băng Top 1 (5s)", cls: "from-sky-400 to-indigo-600 text-white" },
+  };
+
+  const handleActivatePowerUp = async () => {
+    if (!player.powerUp) return;
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "use_powerup", playerId: player.id }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        setRoom(data.room);
+        const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
+        if (me) setPlayer(me);
+        setBoxToast(data.banner || "Đã kích hoạt vật phẩm!");
+        setTimeout(() => setBoxToast(null), 3500);
+        playSfx("correct");
+      }
+    } catch {}
+  };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-4 space-y-4 select-none">
+    <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-4 space-y-4 select-none relative">
+      {isFrozen && (
+        <div className="fixed inset-0 z-50 bg-sky-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <div className="text-6xl animate-bounce">❄️</div>
+          <div className="text-2xl font-black text-sky-200">EM ĐANG BỊ ĐÓNG BĂNG!</div>
+          <p className="text-xs text-sky-300">Đối thủ vừa tung kỹ năng đóng băng em trong 5 giây...</p>
+        </div>
+      )}
+
+      {player.powerUp && POWERUP_META[player.powerUp] && (
+        <button
+          type="button"
+          onClick={handleActivatePowerUp}
+          className={`w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r ${POWERUP_META[player.powerUp].cls} font-black text-xs uppercase tracking-wider shadow-lg animate-pulse cursor-pointer flex items-center justify-center gap-2`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>{POWERUP_META[player.powerUp].label} (Bấm dùng ngay!)</span>
+        </button>
+      )}
+
+      {boxToast && (
+        <div className="p-2.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-black text-center">
+          {boxToast}
+        </div>
+      )}
       {/* Top Status Bar */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-bold pb-2 border-b border-slate-800">
           <span className="text-amber-400">
-            Câu {room.currentQuestionIndex + 1} / {room.totalQuestions}
+            Câu {isRushMode ? (player.rushQuestionIndex ?? 0) + 1 : room.currentQuestionIndex + 1} / {room.totalQuestions}
           </span>
           <div className="flex items-center gap-2">
             {/* Mode-specific HUD */}
@@ -518,11 +719,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
             {room.mode === "golden_bell" && (
               <span className="text-amber-400 font-bold">🔔 {player.lives ?? 1} mạng</span>
             )}
-            {room.mode === "farm" && (
-              <span className="text-emerald-400 text-xs">🌾 {player.crops ?? 0}</span>
-            )}
-            {room.mode === "dance" && player.streak > 0 && (
-              <span className="text-purple-400 font-bold text-xs">🔥 ×{player.streak} Combo</span>
+            {room.mode === "mystery_box" && (
+              <span className="text-purple-300 font-bold text-xs flex items-center gap-1">
+                {player.hasShield && <Shield className="w-3.5 h-3.5 text-cyan-400" />}
+                <span>🎁 {player.pendingBoxOpens ?? 0}</span>
+              </span>
             )}
             {room.mode === "race" && (
               <span className="text-blue-400 font-bold text-xs">🏎️ {player.score} km/h</span>
@@ -553,10 +754,64 @@ function PlaySessionContent({ pin }: { pin: string }) {
               style={{ width: `${timerPct}%` }}
             />
           </div>
-          <span className={`text-xs font-black font-mono w-6 text-right ${countdown <= 5 ? "text-rose-400 animate-pulse" : "text-slate-300"}`}>
-            {countdown}
+          <span className={`text-xs font-black font-mono min-w-10 text-right ${room.isPaused ? "text-amber-400" : countdown <= 5 ? "text-rose-400 animate-pulse" : "text-slate-300"}`}>
+            {room.pacingMode === "untimed" || room.timeLimitSec === 0
+              ? "∞"
+              : room.isPaused
+              ? "⏸️"
+              : `${countdown}s`}
           </span>
         </div>
+
+        {room.isPaused && (
+          <div className="p-2.5 rounded-xl bg-amber-950/80 border border-amber-500 text-amber-200 text-xs font-bold text-center">
+            ⏸️ Giáo viên đang tạm dừng đồng hồ để giải thích — chờ mở lại nhé!
+          </div>
+        )}
+
+        {/* In Rush mode, let student open Mystery Box right away when earned */}
+        {isRushMode && room.mode === "mystery_box" && (player.pendingBoxOpens ?? 0) > 0 && room.mysteryBoxes && (
+          <div className="p-3 rounded-2xl bg-purple-950/90 border border-amber-400 space-y-2">
+            <div className="text-xs font-black text-amber-300">
+              🎁 Có {player.pendingBoxOpens} lượt mở Hộp Bí Ẩn! Chọn ngay:
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {room.mysteryBoxes.slice(0, 8).map((b) => (
+                <button
+                  key={b.index}
+                  type="button"
+                  disabled={b.opened}
+                  onClick={() => handleOpenMysteryBox(b.index)}
+                  className={`py-1.5 rounded-lg text-[11px] font-black border ${
+                    b.opened
+                      ? "bg-slate-900 border-slate-800 text-slate-600"
+                      : "bg-purple-600 border-amber-300 text-white cursor-pointer"
+                  }`}
+                >
+                  {b.opened ? "Xong" : `Hộp #${b.index + 1}`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isRushMode && rushFeedback && (
+          <div
+            onClick={() => setRushFeedback(null)}
+            className={`p-2.5 rounded-xl border text-xs flex items-center justify-between cursor-pointer ${
+              rushFeedback.isCorrect
+                ? "bg-emerald-950/80 border-emerald-500 text-emerald-200"
+                : "bg-rose-950/80 border-rose-500 text-rose-200"
+            }`}
+          >
+            <span className="font-bold">
+              {rushFeedback.isCorrect
+                ? `✓ Chính xác! +${rushFeedback.earnedScore}đ`
+                : `✕ Chưa đúng${rushFeedback.correctAnswer ? ` (ĐA: ${rushFeedback.correctAnswer})` : ""}`}
+            </span>
+            <span className="text-[10px] opacity-75">Tiếp tục câu kế →</span>
+          </div>
+        )}
       </div>
 
       {/* When answer submitted: waiting state */}

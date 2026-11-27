@@ -16,9 +16,13 @@ import {
   Tag,
   Pencil,
   Check,
-  Table as TableIcon
+  Table as TableIcon,
+  Clock,
+  Wand2,
+  CopyPlus
 } from "lucide-react";
 import { parseExamText } from "@/lib/parser";
+import { applyBulkQuestionTimer, inferQuestionTimeSec } from "@/lib/question-timer";
 import { Question, MultipleChoiceQuestion, TrueFalseQuestion, ShortAnswerQuestion } from "@/lib/types";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures, getQuestionImageList } from "@/components/QuestionFigures";
@@ -103,6 +107,7 @@ Câu 4. [TL][VD] Có hai chiếc hộp, hộp I có 6 quả bóng màu đỏ và
 
   const [parsedQuestions, setParsedQuestions] = useState<Question[]>([]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [aiBusyKey, setAiBusyKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSqlModal, setShowSqlModal] = useState(false);
@@ -230,15 +235,55 @@ Câu 4. [TL][VD] Có hai chiếc hộp, hộp I có 6 quả bóng màu đỏ và
 
   const handleUpdateField = (
     qIdx: number,
-    fields: Partial<Pick<Question, "text" | "explanation" | "level" | "points">>
+    fields: Partial<Pick<Question, "text" | "explanation" | "level" | "points" | "timeLimitSec" | "topic">>
   ) => {
     setParsedQuestions((prev) => {
       const next = [...prev];
       if (next[qIdx]) {
-        next[qIdx] = { ...next[qIdx], ...fields } as Question;
+        const updated = { ...next[qIdx], ...fields } as Question;
+        if (fields.level && fields.timeLimitSec === undefined) {
+          updated.timeLimitSec = inferQuestionTimeSec({ type: updated.type, level: fields.level });
+        }
+        next[qIdx] = updated;
       }
       return next;
     });
+  };
+
+  const handleAiAssist = async (qIdx: number, action: "solve_hdg" | "clone_similar") => {
+    const q = parsedQuestions[qIdx];
+    if (!q) return;
+    setAiBusyKey(`${qIdx}:${action}`);
+    setError(null);
+    try {
+      const res = await fetch("/api/ai/assist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, question: q }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        setError(data.error || "Không thể gọi Trợ lý AI");
+        return;
+      }
+      if (action === "solve_hdg" && data.result) {
+        handleUpdateField(qIdx, {
+          explanation: data.result.explanation,
+          level: data.result.level || q.level,
+          topic: data.result.topic || q.topic,
+        });
+      } else if (action === "clone_similar" && data.question) {
+        setParsedQuestions((prev) => {
+          const next = [...prev];
+          next.splice(qIdx + 1, 0, data.question);
+          return next;
+        });
+      }
+    } catch {
+      setError("Lỗi kết nối khi gọi Trợ lý Gemini AI");
+    } finally {
+      setAiBusyKey(null);
+    }
   };
 
   const handleAddQuestionImage = async (qIdx: number, file: File) => {
@@ -580,7 +625,25 @@ Câu 4. [TL][VD] Có hai chiếc hộp, hộp I có 6 quả bóng màu đỏ và
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold text-muted-foreground">Chia điểm nhanh:</span>
+                <span className="text-[11px] font-semibold text-muted-foreground">Thời gian Game/Câu:</span>
+                <select
+                  defaultValue="smart_level"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setParsedQuestions((prev) =>
+                      applyBulkQuestionTimer(prev, v === "smart_level" ? "smart_level" : Number(v))
+                    );
+                  }}
+                  className="px-2 py-1 rounded-lg border border-border bg-background text-[11px] font-bold"
+                >
+                  <option value="smart_level">Tự động theo mức độ (30-120s)</option>
+                  <option value="30">Đồng loạt 30s</option>
+                  <option value="60">Đồng loạt 60s</option>
+                  <option value="90">Đồng loạt 90s</option>
+                  <option value="120">Đồng loạt 120s</option>
+                  <option value="0">∞ Không giới hạn</option>
+                </select>
+                <span className="text-[11px] font-semibold text-muted-foreground ml-1">Chia điểm:</span>
                 <button
                   type="button"
                   onClick={() => setParsedQuestions((prev) => distributeExamPoints(prev, "bgd2025"))}
@@ -648,7 +711,20 @@ Câu 4. [TL][VD] Có hai chiếc hộp, hộp I có 6 quả bóng màu đỏ và
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1" title="Thời gian đếm ngược khi chơi Game (0 = Không giới hạn)">
+                          <Clock className="w-3 h-3 text-amber-600" />
+                          <input
+                            type="number"
+                            step="5"
+                            min="0"
+                            max="600"
+                            value={q.timeLimitSec ?? 60}
+                            onChange={(e) => handleUpdateField(idx, { timeLimitSec: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                            className="w-14 px-1.5 py-0.5 rounded border border-border bg-background text-amber-700 dark:text-amber-300 font-bold font-mono text-center text-xs"
+                          />
+                          <span className="text-muted-foreground text-[10px]">s</span>
+                        </div>
                         <div className="flex items-center gap-1">
                           <input
                             type="number"
@@ -661,6 +737,26 @@ Câu 4. [TL][VD] Có hai chiếc hộp, hộp I có 6 quả bóng màu đỏ và
                           />
                           <span className="text-blue-600 font-semibold text-[11px]">đ</span>
                         </div>
+                        <button
+                          type="button"
+                          disabled={aiBusyKey !== null}
+                          onClick={() => handleAiAssist(idx, "solve_hdg")}
+                          className="px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Dùng Gemini AI tự viết lời giải chi tiết [HDG] bằng KaTeX"
+                        >
+                          <Wand2 className="w-3 h-3" />
+                          <span>{aiBusyKey === `${idx}:solve_hdg` ? "Đang giải..." : "AI Giải"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={aiBusyKey !== null}
+                          onClick={() => handleAiAssist(idx, "clone_similar")}
+                          className="px-2 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Dùng Gemini AI sinh thêm 1 câu tương tự thay số ngay bên dưới"
+                        >
+                          <CopyPlus className="w-3 h-3" />
+                          <span>{aiBusyKey === `${idx}:clone_similar` ? "Đang tạo..." : "+Tương tự"}</span>
+                        </button>
                         <label
                           className="px-2 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                           title="Tải thêm hình vẽ từ máy tính (hoặc bấm Sửa câu rồi nhấn Ctrl+V để dán ảnh từ Snipping Tool)"

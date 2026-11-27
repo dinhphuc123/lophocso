@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startAttempt, recordHeartbeat, getActiveAttempts, saveSubmission, saveExam, getExamWithFallback } from "../src/lib/supabase";
+import {
+  startAttempt,
+  recordHeartbeat,
+  getActiveAttempts,
+  saveSubmission,
+  saveExam,
+  getExamWithFallback,
+  hasSubmittedExam,
+} from "../src/lib/supabase";
 import { StudentSubmission, Exam } from "../src/lib/types";
 
 test("attempts: starts an attempt and lists in getActiveAttempts", () => {
@@ -8,46 +16,49 @@ test("attempts: starts an attempt and lists in getActiveAttempts", () => {
   const studentName = "Nguyễn Văn Online";
   const studentClass = "12A1";
 
-  const res = startAttempt(examId, studentName, studentClass);
+  const res = startAttempt(examId, studentName, studentClass, { studentStt: 5, examCode: "102" });
   assert.ok("attempt" in res);
   assert.equal(res.attempt.studentName, studentName);
+  assert.equal(res.attempt.studentStt, 5);
+  assert.equal(res.attempt.examCode, "102");
   assert.equal(res.attempt.submitted, false);
 
   const activeList = getActiveAttempts(examId);
   assert.ok(activeList.some((a) => a.studentName === studentName));
 });
 
-test("attempts: updates heartbeat and answered count", () => {
+test("attempts: updates heartbeat, answeredCount, and monotonic tabSwitches", () => {
   const examId = `exam-test-${Date.now()}`;
   const studentName = "Trần Thị Trắc Nghiệm";
   const studentClass = "12A2";
 
-  startAttempt(examId, studentName, studentClass);
-  const updated = recordHeartbeat(examId, studentName, studentClass, 5, 20);
-
+  startAttempt(examId, studentName, studentClass, { studentStt: 12 });
+  const updated = recordHeartbeat(examId, studentName, studentClass, 5, 20, { studentStt: 12, tabSwitches: 3 });
   assert.ok(updated);
   assert.equal(updated.answeredCount, 5);
   assert.equal(updated.totalQuestions, 20);
-  assert.ok(updated.lastActiveAt);
+  assert.equal(updated.tabSwitches, 3);
 
-  const active = getActiveAttempts(examId).find((a) => a.studentName === studentName);
-  assert.ok(active);
-  assert.equal(active.answeredCount, 5);
+  // Refreshing tab on client sending tabSwitches=1 must NOT decrease server recorded tabSwitches=3
+  const afterRefresh = recordHeartbeat(examId, studentName, studentClass, 6, 20, { studentStt: 12, tabSwitches: 1 });
+  assert.equal(afterRefresh?.tabSwitches, 3);
 });
 
-test("attempts: removes from active attempts once submitted", () => {
+test("attempts: blocks duplicate start/submit after submission is saved", async () => {
   const examId = `exam-test-${Date.now()}`;
   const studentName = "Lê Hoàn Thành";
   const studentClass = "12A3";
 
-  startAttempt(examId, studentName, studentClass);
+  startAttempt(examId, studentName, studentClass, { studentStt: 8 });
   assert.ok(getActiveAttempts(examId).some((a) => a.studentName === studentName));
 
   const sub: StudentSubmission = {
     id: `sub-${Date.now()}`,
     examId,
+    studentStt: 8,
     studentName,
     studentClass,
+    tabSwitches: 2,
     startedAt: new Date().toISOString(),
     submittedAt: new Date().toISOString(),
     score: 9.0,
@@ -61,6 +72,8 @@ test("attempts: removes from active attempts once submitted", () => {
   saveSubmission(sub);
   const activeAfter = getActiveAttempts(examId);
   assert.equal(activeAfter.some((a) => a.studentName === studentName), false);
+  assert.equal(await hasSubmittedExam(examId, studentName, studentClass, 8), true);
+  assert.deepEqual(startAttempt(examId, studentName, studentClass, { studentStt: 8 }), { error: "submitted" });
 });
 
 test("getExamWithFallback: finds exam in memory cache", async () => {

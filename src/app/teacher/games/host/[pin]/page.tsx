@@ -17,15 +17,17 @@ import {
   Printer,
   Download,
   Award,
-  BookOpen,
   X,
   QrCode,
   Maximize2,
-  Trophy
+  Trophy,
+  Pause,
+  PlusCircle
 } from "lucide-react";
-import { RoomView, PlayerView } from "@/lib/game-store";
-import { getCyberGateStageMeta, CYBER_GATES_PACKS } from "@/lib/cyber-gates-presets";
+import { RoomView, PlayerView, RoomControlCommand } from "@/lib/game-store";
+import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
 import { CyberScenarioSvg, CyberShieldTray, speakVietnameseText, stopVietnameseSpeech } from "@/components/games/CyberGatesView";
+import { GameStageVisualizer, TvTeamActionPanel } from "@/components/games/GameStages";
 import { HostBonusPointsModal, HostLeaderboardModal } from "@/components/games/HostModals";
 import { MathText } from "@/components/MathText";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
@@ -50,6 +52,25 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   const [isSpeakingTts, setIsSpeakingTts] = useState(false);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
   const [leaderboardModalOpen, setLeaderboardModalOpen] = useState(false);
+  const [podiumStep, setPodiumStep] = useState(0);
+  const [showHardestModal, setShowHardestModal] = useState(false);
+  const [hardestSlideIdx, setHardestSlideIdx] = useState(0);
+
+  // Staggered Podium Top 3 Reveal (3 -> 2 -> 1) when match ends
+  useEffect(() => {
+    if (room?.state !== "ended") return;
+    const t1 = setTimeout(() => setPodiumStep(1), 350);
+    const t2 = setTimeout(() => setPodiumStep(2), 1150);
+    const t3 = setTimeout(() => {
+      setPodiumStep(3);
+      launchConfetti();
+    }, 2050);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [room?.state]);
 
   // Auto-save game results state
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -60,10 +81,10 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   const [showBonusModal, setShowBonusModal] = useState(false);
   const [availableClasses, setAvailableClasses] = useState<string[]>([]);
   const [selectedClass, setSelectedClass] = useState("");
-  const [top1Bonus, setTop1Bonus] = useState(2.0);
-  const [top2Bonus, setTop2Bonus] = useState(1.5);
-  const [top3Bonus, setTop3Bonus] = useState(1.0);
-  const [otherBonus, setOtherBonus] = useState(0.5);
+  const [top1Bonus, setTop1Bonus] = useState(3);
+  const [top2Bonus, setTop2Bonus] = useState(2);
+  const [top3Bonus, setTop3Bonus] = useState(1);
+  const [otherBonus, setOtherBonus] = useState(0);
   const [isSavingBonus, setIsSavingBonus] = useState(false);
   const [bonusSuccess, setBonusSuccess] = useState(false);
 
@@ -188,6 +209,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
         else if (rank === 2) bonus = top2Bonus;
         else if (rank === 3) bonus = top3Bonus;
         return {
+          studentStt: p.studentStt,
           name: p.name,
           bonusScore: bonus,
           gameScore: p.score,
@@ -305,7 +327,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
   const controlBusyRef = useRef(false);
 
-  // Smooth 1-second local countdown synced to server remainingMs
+  // Smooth 1-second local countdown synced to server remainingMs, pause & +time
   const [hostCountdown, setHostCountdown] = useState<number>(0);
   useEffect(() => {
     if (!room || room.state !== "question") {
@@ -313,21 +335,23 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
       return;
     }
     setHostCountdown(Math.ceil((room.remainingMs ?? 0) / 1000));
+    if (room.isPaused || room.pacingMode === "untimed" || room.timeLimitSec === 0) return;
+
     const timer = setInterval(() => {
       setHostCountdown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room?.currentQuestionIndex, room?.state]);
+  }, [room?.currentQuestionIndex, room?.state, room?.isPaused, room?.remainingMs, room?.pacingMode]);
 
-  const sendControl = async (command: "start" | "next" | "reveal" | "end") => {
+  const sendControl = async (command: RoomControlCommand, extra: Record<string, unknown> = {}) => {
     if (controlBusyRef.current) return;
     controlBusyRef.current = true;
     try {
       const res = await fetch(`/api/games/rooms/${pin}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "control", command }),
+        body: JSON.stringify({ action: "control", command, ...extra }),
       });
       const data = await res.json();
       if (data.success && data.room) {
@@ -341,6 +365,42 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     } finally {
       controlBusyRef.current = false;
     }
+  };
+
+  const handleTvTeamAnswer = async (teamId: string, choice: string) => {
+    if (!room) return;
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "answer",
+          playerId: teamId,
+          questionIndex: room.currentQuestionIndex,
+          answer: choice,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) setRoom(data.room);
+    } catch {}
+  };
+
+  const handleHostOpenMysteryBox = async (boxIndex: number) => {
+    if (!room || !room.players.length) return;
+    const opener = room.players.find((p) => (p.pendingBoxOpens ?? 0) > 0) || room.players[0];
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "open_box",
+          playerId: opener.id,
+          boxIndex,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) setRoom(data.room);
+    } catch {}
   };
 
   // Presenter clicker / keyboard shortcuts (Space or ArrowRight advances stage)
@@ -446,31 +506,27 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                 ? "⚔️"
                 : room.mode === "bomb"
                 ? "💣"
-                : room.mode === "farm"
-                ? "🌾"
+                : room.mode === "mystery_box"
+                ? "🎁"
                 : room.mode === "race"
                 ? "🏎️"
                 : room.mode === "golden_bell"
                 ? "🔔"
-                : room.mode === "cyber_gates"
-                ? "🛡️"
-                : "💃"}
+                : "🛡️"}
             </span>
             <div>
               <h1 className="text-lg sm:text-xl font-black text-amber-400 uppercase tracking-wider">
                 {room.mode === "arena"
-                  ? "Đấu Trường RPG"
+                  ? "Đấu Trường Hiệp Lực Hạ Boss"
                   : room.mode === "bomb"
                   ? "Gỡ Bom Sinh Tử"
-                  : room.mode === "farm"
-                  ? "Nông Trại Vui Vẻ"
+                  : room.mode === "mystery_box"
+                  ? "Chiếc Hộp Bí Ẩn (Bamboozle)"
                   : room.mode === "race"
                   ? "Đường Đua Tri Thức F1"
                   : room.mode === "golden_bell"
-                  ? "Rung Chuông Vàng"
-                  : room.mode === "cyber_gates"
-                  ? "Mật Vụ Toán Học: Giải Mã 5 Cánh Cổng Bí Ẩn"
-                  : "Vũ Điệu Tri Thức"}
+                  ? "Rung Chuông Vàng (50 Ghế)"
+                  : "Mật Vụ Toán Học: Giải Mã 5 Cánh Cổng Bí Ẩn"}
               </h1>
               <p className="text-xs text-slate-400 line-clamp-1">{room.examTitle}</p>
             </div>
@@ -711,16 +767,16 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             </div>
           )}
 
-          {/* Mode Farm */}
-          {room.mode === "farm" && (
+          {/* Mode Mystery Box */}
+          {room.mode === "mystery_box" && (
             <div className="flex items-center gap-3">
-              <span className="text-3xl animate-bounce">🥕</span>
+              <span className="text-3xl animate-bounce">🎁</span>
               <div>
-                <div className="text-xs font-bold text-emerald-400 uppercase tracking-widest">
-                  Nông trại trù phú
+                <div className="text-xs font-bold text-purple-400 uppercase tracking-widest">
+                  Chiếc Hộp Bí Ẩn Bamboozle
                 </div>
-                <div className="text-sm font-black text-emerald-300">
-                  Tổng nông sản thu hoạch: {room.farmCrops} 🌾
+                <div className="text-sm font-black text-amber-300">
+                  {room.lastEventBanner || "Làm đúng câu Toán để mở Hộp Bí Ẩn trên điện thoại!"}
                 </div>
               </div>
             </div>
@@ -747,25 +803,10 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
               <span className="text-3xl animate-bounce">🔔</span>
               <div>
                 <div className="text-xs font-bold text-amber-400 uppercase tracking-widest">
-                  Rung Chuông Vàng ({playersList.filter(p => (p.lives ?? 3) > 0).length}/{playersList.length} thí sinh trên sàn)
+                  Rung Chuông Vàng ({playersList.filter(p => (p.lives ?? 1) > 0).length}/{playersList.length} thí sinh trên sàn)
                 </div>
                 <div className="text-sm font-black text-amber-200">
-                  Ai sẽ là người trụ lại cuối cùng rung chuông?
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Mode Dance: Vũ điệu tri thức */}
-          {room.mode === "dance" && (
-            <div className="flex items-center gap-3">
-              <span className="text-3xl animate-bounce">💃</span>
-              <div>
-                <div className="text-xs font-bold text-purple-400 uppercase tracking-widest">
-                  Vũ Điệu Tri Thức (Combo Dance Fever)
-                </div>
-                <div className="text-sm font-black text-purple-200">
-                  Chuỗi combo cao nhất: {Math.max(0, ...playersList.map(p => p.streak || 0))} Hits 🔥
+                  {room.lastEventBanner || "Ai sẽ là người trụ lại cuối cùng rung chuông?"}
                 </div>
               </div>
             </div>
@@ -792,8 +833,8 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             </div>
           )}
 
-          {/* Question Counter & Submissions */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Question Counter, Live Timer Controls & Submissions */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleSound}
@@ -806,27 +847,82 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             >
               {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
-            {!isReveal && hostCountdown > 0 && (
-              <div
-                className={`px-3.5 py-1.5 rounded-xl border text-xs font-mono font-black transition-colors ${
-                  hostCountdown <= 5
-                    ? "bg-rose-950 border-rose-500 text-rose-300 animate-pulse"
-                    : "bg-amber-950 border-amber-800 text-amber-300"
-                }`}
-              >
-                ⏳ {hostCountdown}s
+
+            {!isReveal && (
+              <div className="flex items-center gap-1.5 bg-slate-950/90 border border-slate-700 rounded-xl px-2.5 py-1">
+                <span
+                  className={`text-xs font-mono font-black ${
+                    room.pacingMode === "untimed" || room.timeLimitSec === 0
+                      ? "text-emerald-400"
+                      : room.isPaused
+                      ? "text-amber-400"
+                      : hostCountdown <= 5
+                      ? "text-rose-400 animate-pulse"
+                      : "text-amber-300"
+                  }`}
+                >
+                  {room.pacingMode === "untimed" || room.timeLimitSec === 0
+                    ? "⏳ ∞ Tự do"
+                    : room.isPaused
+                    ? `⏸️ Tạm dừng (${hostCountdown}s)`
+                    : `⏳ ${hostCountdown}s`}
+                </span>
+
+                {room.pacingMode !== "untimed" && room.timeLimitSec !== 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => sendControl(room.isPaused ? "resume" : "pause")}
+                      className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                      title={room.isPaused ? "Tiếp tục đếm ngược" : "Tạm dừng đồng hồ để giải thích đề"}
+                    >
+                      {room.isPaused ? <Play className="w-3 h-3 fill-emerald-400 text-emerald-400" /> : <Pause className="w-3 h-3" />}
+                      <span>{room.isPaused ? "Tiếp tục" : "Dừng"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sendControl("add_time", { seconds: room.pacingMode === "rush" ? 60 : 15 })}
+                      className="px-2 py-0.5 rounded-lg bg-indigo-900/80 hover:bg-indigo-800 text-[11px] font-bold text-indigo-200 flex items-center gap-0.5 cursor-pointer"
+                      title="Cộng thêm thời gian cho cả lớp"
+                    >
+                      <PlusCircle className="w-3 h-3" />
+                      <span>{room.pacingMode === "rush" ? "+1p" : "+15s"}</span>
+                    </button>
+                    {room.pacingMode !== "rush" && (
+                      <button
+                        type="button"
+                        onClick={() => sendControl("add_time", { seconds: 30 })}
+                        className="px-2 py-0.5 rounded-lg bg-indigo-900/80 hover:bg-indigo-800 text-[11px] font-bold text-indigo-200 cursor-pointer"
+                      >
+                        +30s
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             )}
 
             <div className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold">
-              Câu {room.currentQuestionIndex + 1} / {room.totalQuestions}
+              {room.pacingMode === "rush"
+                ? `Đua tốc độ (${room.totalQuestions} câu)`
+                : `Câu ${room.currentQuestionIndex + 1} / ${room.totalQuestions}`}
             </div>
 
-            <div className="px-3 py-1.5 rounded-xl bg-blue-950 border border-blue-800 text-blue-300 text-xs font-bold">
-              Đã nộp: {answeredCount}/{playersList.length}
-            </div>
+            {room.pacingMode !== "rush" && (
+              <div className="px-3 py-1.5 rounded-xl bg-blue-950 border border-blue-800 text-blue-300 text-xs font-bold">
+                Đã nộp: {answeredCount}/{playersList.length}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Animated THPT Stage Visualizer (Golden Bell 50 seats + Rescue, F1 lanes, Mystery Box 16 grid, Boss RPG) */}
+        <GameStageVisualizer
+          room={room}
+          onRescueAll={() => sendControl("rescue")}
+          onHostOpenMysteryBox={handleHostOpenMysteryBox}
+        />
+        <TvTeamActionPanel room={room} onAwardTeamAnswer={handleTvTeamAnswer} />
 
         {/* Question Board */}
         {currentQ ? (
@@ -1194,10 +1290,10 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           : autoSaveStatus === "error" ? "bg-rose-950/80 border-rose-700 text-rose-300"
           : "bg-slate-900/80 border-slate-700 text-slate-400"
         }`}>
-          {autoSaveStatus === "saving" && <><Sparkles className="w-3 h-3 animate-spin" /> Đang tự động lưu kết quả vào sổ điểm...</>}
-          {autoSaveStatus === "saved" && <><CheckCircle2 className="w-3 h-3" /> Đã tự động lưu {autoSavedCount} kết quả vào sổ điểm!</>}
-          {autoSaveStatus === "error" && <>⚠️ Chưa lưu được — dùng nút &quot;Cộng điểm&quot; bên dưới</>}
-          {autoSaveStatus === "idle" && <>⏳ Đang xử lý kết quả...</>}
+          {autoSaveStatus === "saving" && <><Sparkles className="w-3 h-3 animate-spin" /> Đang cộng Sao ĐGTX cho Top dẫn đầu...</>}
+          {autoSaveStatus === "saved" && <><CheckCircle2 className="w-3 h-3" /> Đã thưởng Sao ĐGTX cho {autoSavedCount} học sinh (không tạo cột rác)!</>}
+          {autoSaveStatus === "error" && <>⚠️ Chưa lưu Sao — dùng nút &quot;Thưởng Sao ĐGTX&quot; bên dưới</>}
+          {autoSaveStatus === "idle" && <>⏳ Đang tổng kết Sao ĐGTX...</>}
         </div>
 
         {room.mode === "arena" && (
@@ -1228,11 +1324,42 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
         )}
       </div>
 
-      {/* Podium */}
+      {/* 4-Team Mobile Final Scoreboard */}
+      {room.teamMode && room.teamScores && room.teamScores.length > 0 && (
+        <div className="max-w-3xl mx-auto w-full p-4 rounded-2xl bg-slate-900/90 border border-indigo-500/40 space-y-2.5">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-300 text-center">
+            🏆 Bảng Xếp Hạng Chung Cuộc 4 Tổ (Tổng Điểm Tổ)
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {room.teamScores.map((t, idx) => (
+              <div
+                key={t.id}
+                className={`p-3 rounded-xl border text-center ${
+                  idx === 0
+                    ? "bg-amber-950/60 border-amber-400 text-amber-200"
+                    : "bg-slate-950/80 border-slate-800 text-slate-200"
+                }`}
+              >
+                <div className="text-xs font-black">
+                  #{idx + 1} {t.label}
+                </div>
+                <div className="text-lg font-mono font-black text-amber-300 mt-0.5">{t.score}đ</div>
+                <div className="text-[10px] text-slate-400">{t.memberCount} thành viên</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Podium (Staggered Reveal: Top 3 -> Top 2 -> Top 1) */}
       <div className="max-w-2xl mx-auto w-full flex items-end justify-center gap-3 sm:gap-6 pt-8 pb-4">
         {/* Top 2: Silver */}
         {top2 && (
-          <div className="flex-1 flex flex-col items-center space-y-2">
+          <div
+            className={`flex-1 flex flex-col items-center space-y-2 transition-all duration-700 ${
+              podiumStep >= 2 ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
+            }`}
+          >
             <span className="text-3xl animate-bounce">{getAvatarInfo(top2.avatar).emoji}</span>
             <div className="text-xs font-bold text-slate-300 line-clamp-1">{top2.name}</div>
             <div className="text-xs font-mono text-amber-300">{top2.score} đ</div>
@@ -1244,7 +1371,11 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
         {/* Top 1: Gold */}
         {top1 && (
-          <div className="flex-1 flex flex-col items-center space-y-2 relative -top-6">
+          <div
+            className={`flex-1 flex flex-col items-center space-y-2 relative -top-6 transition-all duration-700 ${
+              podiumStep >= 3 ? "opacity-100 scale-100" : "opacity-0 scale-90 translate-y-10"
+            }`}
+          >
             <Crown className="w-8 h-8 text-amber-400 animate-bounce" />
             <span className="text-4xl animate-pulse">{getAvatarInfo(top1.avatar).emoji}</span>
             <div className="text-sm font-black text-amber-300 line-clamp-1">{top1.name}</div>
@@ -1257,7 +1388,11 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
         {/* Top 3: Bronze */}
         {top3 && (
-          <div className="flex-1 flex flex-col items-center space-y-2">
+          <div
+            className={`flex-1 flex flex-col items-center space-y-2 transition-all duration-700 ${
+              podiumStep >= 1 ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
+            }`}
+          >
             <span className="text-3xl animate-bounce">{getAvatarInfo(top3.avatar).emoji}</span>
             <div className="text-xs font-bold text-amber-700 line-clamp-1">{top3.name}</div>
             <div className="text-xs font-mono text-amber-300">{top3.score} đ</div>
@@ -1288,11 +1423,6 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                       <Heart className="w-3 h-3 fill-rose-500 inline mr-0.5" /> {p.lives}
                     </span>
                   )}
-                  {room.mode === "farm" && (
-                    <span className="text-emerald-400 text-[10px]">
-                      🌾 {p.crops}
-                    </span>
-                  )}
                   {room.mode === "cyber_gates" && (
                     <span className="text-amber-300 text-[10px] font-bold">
                       🔑 {p.crops}/5 Khiên
@@ -1308,13 +1438,27 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
+        {room.hardestQuestions && room.hardestQuestions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setHardestSlideIdx(0);
+              setShowHardestModal(true);
+            }}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-700 hover:to-orange-700 text-xs font-black text-white transition-all cursor-pointer flex items-center gap-2 shadow-lg shadow-rose-600/25"
+          >
+            <Flame className="w-4 h-4" />
+            <span>Chữa Top {room.hardestQuestions.length} Câu Sai Nhiều Nhất</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setShowBonusModal(true)}
           className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-xs font-bold text-white transition-all cursor-pointer flex items-center gap-2 shadow-lg shadow-emerald-600/20"
         >
           <Award className="w-4 h-4" />
-          <span>Cộng điểm vào Sổ điểm lớp</span>
+          <span>Thưởng thêm Sao ĐGTX lớp</span>
         </button>
 
         <button
@@ -1339,6 +1483,95 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           Về kho đề thi
         </Link>
       </div>
+
+      {/* Top 3 Hardest Questions TV Review Modal */}
+      {showHardestModal && room.hardestQuestions && room.hardestQuestions.length > 0 && (() => {
+        const item = room.hardestQuestions[hardestSlideIdx] || room.hardestQuestions[0];
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="max-w-3xl w-full rounded-3xl bg-slate-900 border-2 border-rose-500/50 p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                <div>
+                  <span className="px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 text-[11px] font-black uppercase">
+                    Chữa câu sai #{hardestSlideIdx + 1}/{room.hardestQuestions.length} · Tỷ lệ sai {item.wrongRate}% ({item.wrongCount}/{item.totalAttempts} lượt)
+                  </span>
+                  <h3 className="text-lg font-black text-white mt-1.5">
+                    Câu {item.questionIndex + 1} trong đề
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHardestModal(false)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
+                >
+                  Đóng ✕
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-base sm:text-lg text-slate-100 leading-relaxed">
+                <MathText content={item.text} />
+              </div>
+
+              {item.options && item.options.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {item.options.map((opt) => {
+                    const isRight = opt.id === item.correctAnswer;
+                    return (
+                      <div
+                        key={opt.id}
+                        className={`p-3 rounded-xl border text-sm flex items-start gap-2 ${
+                          isRight
+                            ? "bg-emerald-950/70 border-emerald-400 text-emerald-100 font-bold"
+                            : "bg-slate-950/60 border-slate-800 text-slate-400"
+                        }`}
+                      >
+                        <span className="font-black">{opt.id}.</span>
+                        <MathText content={opt.text} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 space-y-1.5">
+                <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                  ✅ Đáp án đúng: {item.correctAnswer}
+                </div>
+                {item.explanation ? (
+                  <div className="text-sm text-emerald-100 leading-relaxed">
+                    <MathText content={item.explanation} />
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400 italic">
+                    (Câu này chưa có hướng dẫn giải [HDG] — GV có thể giảng trực tiếp trên bảng)
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  disabled={hardestSlideIdx === 0}
+                  onClick={() => setHardestSlideIdx((i) => Math.max(0, i - 1))}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                >
+                  ← Câu trước
+                </button>
+                <button
+                  type="button"
+                  disabled={hardestSlideIdx >= room.hardestQuestions.length - 1}
+                  onClick={() =>
+                    setHardestSlideIdx((i) => Math.min((room.hardestQuestions?.length || 1) - 1, i + 1))
+                  }
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-xs font-bold text-white cursor-pointer"
+                >
+                  Câu tiếp theo →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Bonus Points Modal */}
       {showBonusModal && (

@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { Attempt, ClassRoom, DashboardStats, Exam, StudentSubmission } from "./types";
 import {
+  AttemptMeta,
   AttemptTracker,
   ClassRepository,
   DashboardAnalyticsService,
@@ -10,11 +11,15 @@ import {
 
 let client: SupabaseClient | null = null;
 
+export function isUsingServiceRoleKey(): boolean {
+  return Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY);
+}
+
 export function getSupabase(): SupabaseClient | null {
   if (client) return client;
 
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  // Use service_role key if available to bypass Row Level Security on server, otherwise anon key
+  // Server-only Service Role Key is strongly preferred so RLS stays locked against anon clients.
   const key =
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.SUPABASE_SERVICE_KEY ||
@@ -42,7 +47,7 @@ export function getSupabase(): SupabaseClient | null {
 // OOP Singleton Repositories & Services
 // ---------------------------------------------------------------------------
 export const examRepository = new ExamRepository(getSupabase);
-export const attemptTracker = new AttemptTracker();
+export const attemptTracker = new AttemptTracker(getSupabase);
 export const submissionRepository = new SubmissionRepository(attemptTracker);
 export const classRepository = new ClassRepository();
 export const dashboardService = new DashboardAnalyticsService(getSupabase, examRepository, attemptTracker);
@@ -66,24 +71,45 @@ export const updateSubmission = (
   fn: (s: StudentSubmission) => StudentSubmission
 ): StudentSubmission | undefined => submissionRepository.updateLocal(id, fn);
 
-export const startAttempt = (examId: string, name: string, cls: string) =>
-  attemptTracker.start(examId, name, cls);
+export const startAttempt = (examId: string, name: string, cls: string, meta?: AttemptMeta) =>
+  attemptTracker.start(examId, name, cls, meta);
+export const startAttemptWithSupabase = (examId: string, name: string, cls: string, meta?: AttemptMeta) =>
+  attemptTracker.startWithSupabase(examId, name, cls, meta);
 export const recordHeartbeat = (
   examId: string,
   name: string,
   cls: string,
   answeredCount?: number,
-  totalQuestions?: number
-): Attempt | undefined => attemptTracker.heartbeat(examId, name, cls, answeredCount, totalQuestions);
+  totalQuestions?: number,
+  meta?: AttemptMeta
+): Attempt | undefined => attemptTracker.heartbeat(examId, name, cls, answeredCount, totalQuestions, meta);
 export const getActiveAttempts = (examId?: string): Attempt[] => attemptTracker.findActive(examId);
-export const getAttempt = (examId: string, name: string, cls: string): Attempt | undefined =>
-  attemptTracker.findOne(examId, name, cls);
+export const getAttempt = (examId: string, name: string, cls: string, studentStt?: number): Attempt | undefined =>
+  attemptTracker.findOne(examId, name, cls, studentStt);
+export const getAttemptWithSupabase = (
+  examId: string,
+  name: string,
+  cls: string,
+  studentStt?: number
+): Promise<Attempt | undefined> => attemptTracker.findOneWithSupabase(examId, name, cls, studentStt);
+export const hasSubmittedExam = (
+  examId: string,
+  name: string,
+  cls: string,
+  studentStt?: number
+): Promise<boolean> => attemptTracker.hasSubmittedInSupabase(examId, name, cls, studentStt);
 
 export const getClasses = (): ClassRoom[] => classRepository.findAllLocal();
 export const saveClass = (c: ClassRoom): ClassRoom => classRepository.saveLocal(c);
 export const deleteClass = (id: string): boolean => classRepository.deleteLocal(id);
 
-export const getDashboardStats = (customExams?: Exam[], customSubs?: StudentSubmission[]): DashboardStats =>
-  dashboardService.compute(customExams, customSubs);
-export const getDashboardStatsWithSupabase = (): Promise<DashboardStats> =>
-  dashboardService.computeWithSupabase();
+export const getDashboardStats = (
+  customExams?: Exam[],
+  customSubs?: StudentSubmission[],
+  filterClass?: string,
+  filterExamId?: string
+): DashboardStats => dashboardService.compute(customExams, customSubs, filterClass, filterExamId);
+export const getDashboardStatsWithSupabase = (
+  filterClass?: string,
+  filterExamId?: string
+): Promise<DashboardStats> => dashboardService.computeWithSupabase(filterClass, filterExamId);

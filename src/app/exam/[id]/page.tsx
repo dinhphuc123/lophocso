@@ -2,8 +2,15 @@
 
 import { useState, useEffect, use } from "react";
 import Link from "next/link";
-import { Clock, CheckCircle2, AlertCircle, ArrowRight, User, Award, Check, X, RotateCcw, Wifi, WifiOff, ShieldAlert } from "lucide-react";
+import { Clock, CheckCircle2, AlertCircle, ArrowRight, User, Award, Check, X, RotateCcw, Wifi, WifiOff, ShieldAlert, KeyRound } from "lucide-react";
 import { Exam, StudentSubmission } from "@/lib/types";
+import {
+  PublicClassRoster,
+  formatSttSbd,
+  loadStudentSession,
+  saveStudentSession,
+  clearStudentSession,
+} from "@/lib/roster";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
 import { playSfx, launchConfetti } from "@/lib/effects";
@@ -20,6 +27,11 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
   const [hasStarted, setHasStarted] = useState(false);
   const [studentName, setStudentName] = useState("");
   const [studentClass, setStudentClass] = useState("12A1");
+  const [studentStt, setStudentStt] = useState<number | undefined>(undefined);
+  const [studentPin, setStudentPin] = useState("");
+  const [rosterClasses, setRosterClasses] = useState<PublicClassRoster[]>([]);
+  const [requiresPin, setRequiresPin] = useState(false);
+  const [hasSavedSession, setHasSavedSession] = useState(false);
 
   // Answers & Timer
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
@@ -67,12 +79,14 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
 
     // Check localStorage for auto-saved draft in case student refreshed (F5) or lost network
     let draft: {
+      studentStt?: number;
       studentName?: string;
       studentClass?: string;
       code?: string;
       answers?: Record<string, unknown>;
       startedAt?: string;
       hasStarted?: boolean;
+      tabSwitches?: number;
     } | null = null;
     try {
       const raw = localStorage.getItem(`lhs_exam_draft_${examId}`);
@@ -81,14 +95,54 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
       // ignore storage errors
     }
 
+    const savedSession = loadStudentSession();
+    if (savedSession) {
+      setStudentClass(savedSession.className);
+      setStudentStt(savedSession.stt);
+      setStudentName(savedSession.name);
+      setStudentPin(savedSession.pin);
+      setHasSavedSession(true);
+    }
+
     const codes = ["101", "102", "103", "104"];
     const codeFromQuery = searchParams?.get("code");
     const chosenCode = codeFromQuery || draft?.code || codes[Math.floor(Math.random() * codes.length)];
     setExamCode(chosenCode);
 
-    fetch(`/api/exams/${examId}?code=${encodeURIComponent(chosenCode)}`)
-      .then((res) => res.json())
-      .then((data) => {
+    Promise.all([
+      fetch(`/api/exams/${examId}?code=${encodeURIComponent(chosenCode)}`).then((r) => r.json()),
+      fetch(`/api/exams/${examId}/roster`)
+        .then((r) => r.json())
+        .catch(() => ({ success: false })),
+    ])
+      .then(([data, rosterData]) => {
+        if (rosterData?.success && Array.isArray(rosterData.classes)) {
+          setRosterClasses(rosterData.classes);
+          setRequiresPin(Boolean(rosterData.requiresPin));
+          if (rosterData.classes.length > 0) {
+            const preferredClass =
+              rosterData.classes.find(
+                (c: PublicClassRoster) =>
+                  c.name.toLowerCase() ===
+                  (classFromQuery || savedSession?.className || data?.exam?.targetClass || "").toLowerCase()
+              ) || rosterData.classes[0];
+            setStudentClass(preferredClass.name);
+            const matchedStudent =
+              preferredClass.students.find(
+                (s: PublicClassRoster["students"][number]) => s.stt === savedSession?.stt
+              ) || preferredClass.students[0];
+            if (matchedStudent && (!savedSession || savedSession.className.toLowerCase() !== preferredClass.name.toLowerCase())) {
+              setStudentStt(matchedStudent.stt);
+              setStudentName(matchedStudent.name);
+              setStudentPin("");
+              setHasSavedSession(false);
+            } else if (matchedStudent) {
+              setStudentStt(matchedStudent.stt);
+              setStudentName(matchedStudent.name);
+            }
+          }
+        }
+
         if (!data.success) {
           setError(data.error || "Không tìm thấy đề thi");
         } else {
@@ -98,9 +152,11 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
             const elapsed = Math.floor((Date.now() - new Date(draft.startedAt).getTime()) / 1000);
             const remain = Math.max(0, totalSecs - elapsed);
             if (remain > 0) {
+              if (typeof draft.studentStt === "number") setStudentStt(draft.studentStt);
               if (draft.studentName) setStudentName(draft.studentName);
               if (draft.studentClass) setStudentClass(draft.studentClass);
               if (draft.answers) setAnswers(draft.answers);
+              if (typeof draft.tabSwitches === "number") setTabSwitchCount(draft.tabSwitches);
               setStartedAt(draft.startedAt);
               setTimeLeft(remain);
               setHasStarted(true);
@@ -108,7 +164,13 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
             }
           }
           setTimeLeft(totalSecs);
-          if (!classFromQuery && data.exam?.targetClass && data.exam.targetClass !== "Toàn trường") {
+          if (
+            !classFromQuery &&
+            !savedSession &&
+            (!rosterData?.classes || rosterData.classes.length === 0) &&
+            data.exam?.targetClass &&
+            data.exam.targetClass !== "Toàn trường"
+          ) {
             setStudentClass(data.exam.targetClass);
           }
         }
@@ -124,18 +186,20 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
       localStorage.setItem(
         `lhs_exam_draft_${examId}`,
         JSON.stringify({
+          studentStt,
           studentName,
           studentClass,
           code: exam?.code || examCode,
           answers,
           startedAt,
+          tabSwitches: tabSwitchCount,
           hasStarted: true,
         })
       );
     } catch {
       // ignore quota errors
     }
-  }, [hasStarted, result, examId, studentName, studentClass, exam?.code, examCode, answers, startedAt]);
+  }, [hasStarted, result, examId, studentStt, studentName, studentClass, exam?.code, examCode, answers, startedAt, tabSwitchCount]);
 
   // Countdown timer
   useEffect(() => {
@@ -163,8 +227,11 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          studentStt,
           studentName,
           studentClass,
+          examCode: exam?.code || examCode,
+          tabSwitches: tabSwitchCount,
           answeredCount: Object.keys(answers).length,
           totalQuestions: exam?.questions?.length || 0,
         }),
@@ -174,21 +241,45 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
     sendHeartbeat();
     const interval = setInterval(sendHeartbeat, 15_000);
     return () => clearInterval(interval);
-  }, [hasStarted, result, examId, studentName, studentClass, answers, exam?.questions?.length]);
+  }, [hasStarted, result, examId, studentStt, studentName, studentClass, exam?.code, examCode, tabSwitchCount, answers, exam?.questions?.length]);
 
   const handleStartExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!studentName.trim()) return;
+    if (requiresPin && !/^\d{4}$/.test(studentPin.trim())) {
+      alert("Vui lòng nhập đúng mã PIN 4 chữ số của em!");
+      return;
+    }
     try {
       const res = await fetch(`/api/exams/${examId}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentName, studentClass }),
+        body: JSON.stringify({
+          studentStt,
+          studentPin: studentPin.trim(),
+          studentName,
+          studentClass,
+          examCode: exam?.code || examCode,
+        }),
       });
       const data = await res.json();
       if (!data.success) {
         alert(data.error || "Không thể bắt đầu làm bài");
         return;
+      }
+      if (typeof data.studentStt === "number") setStudentStt(data.studentStt);
+      if (data.studentName) setStudentName(data.studentName);
+      if (data.studentClass) setStudentClass(data.studentClass);
+      if (requiresPin && (data.studentStt || studentStt)) {
+        const prev = loadStudentSession();
+        saveStudentSession({
+          className: data.studentClass || studentClass,
+          stt: data.studentStt || studentStt || 1,
+          name: data.studentName || studentName,
+          pin: studentPin.trim(),
+          avatar: prev?.avatar || "🦊",
+          savedAt: new Date().toISOString(),
+        });
       }
       setStartedAt(data.startedAt);
       const serverMs = typeof data.serverNow === "number" ? data.serverNow : Date.parse(data.serverNow) || Date.now();
@@ -229,8 +320,10 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          studentStt,
           studentName,
           studentClass,
+          tabSwitches: tabSwitchCount,
           answers,
           startedAt,
           code: exam.code || examCode,
@@ -311,31 +404,129 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
           </div>
 
           <form onSubmit={handleStartExam} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-blue-600" />
-                Họ và tên học sinh *
-              </label>
-              <input
-                type="text"
-                required
-                value={studentName}
-                onChange={(e) => setStudentName(e.target.value)}
-                placeholder="Nhập họ và tên của em..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
+            {requiresPin && rosterClasses.length > 0 ? (
+              <>
+                {hasSavedSession && studentStt ? (
+                  <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs">
+                        <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          Đã nhận diện thiết bị học sinh:
+                        </div>
+                        <div className="font-bold text-sm text-foreground mt-0.5">
+                          #{formatSttSbd(studentStt)} • {studentName} ({studentClass})
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearStudentSession();
+                          setHasSavedSession(false);
+                          setStudentPin("");
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-background border border-border text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Đổi học sinh
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground">Lớp học *</label>
+                      <select
+                        value={studentClass}
+                        onChange={(e) => {
+                          const nextCls = e.target.value;
+                          setStudentClass(nextCls);
+                          const found = rosterClasses.find((c) => c.name === nextCls);
+                          if (found && found.students.length > 0) {
+                            setStudentStt(found.students[0].stt);
+                            setStudentName(found.students[0].name);
+                          }
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        {rosterClasses.map((c) => (
+                          <option key={c.id} value={c.name}>
+                            Lớp {c.name} ({c.students.length} HS)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Lớp học</label>
-              <input
-                type="text"
-                value={studentClass}
-                onChange={(e) => setStudentClass(e.target.value)}
-                placeholder="VD: 12A1"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-blue-600" />
+                        Chọn Số thứ tự & Họ tên học sinh *
+                      </label>
+                      <select
+                        value={studentStt ?? ""}
+                        onChange={(e) => {
+                          const nextStt = Number(e.target.value);
+                          setStudentStt(nextStt);
+                          const activeCls = rosterClasses.find((c) => c.name === studentClass) || rosterClasses[0];
+                          const st = activeCls?.students.find((s) => s.stt === nextStt);
+                          if (st) setStudentName(st.name);
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        {(rosterClasses.find((c) => c.name === studentClass)?.students || []).map((st) => (
+                          <option key={st.stt} value={st.stt}>
+                            #{st.sbd} — {st.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                        Mã PIN 4 chữ số *
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        required
+                        value={studentPin}
+                        onChange={(e) => setStudentPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        placeholder="Nhập mã PIN 4 số do GV cấp..."
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-blue-600" />
+                    Họ và tên học sinh *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={studentName}
+                    onChange={(e) => setStudentName(e.target.value)}
+                    placeholder="Nhập họ và tên của em..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Lớp học</label>
+                  <input
+                    type="text"
+                    value={studentClass}
+                    onChange={(e) => setStudentClass(e.target.value)}
+                    placeholder="VD: 12A1"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </>
+            )}
 
             <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 text-xs space-y-1">
               <div className="font-semibold">Lưu ý khi làm bài:</div>
