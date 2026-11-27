@@ -62,6 +62,15 @@ function SoloGameContent({ examId }: { examId: string }) {
     Array<{ questionId: string; isCorrect: boolean; explanation?: string; correctAnswer?: unknown }>
   >([]);
 
+  // Quizizz-style Redemption Mode (retry missed questions only)
+  const [redemptionIds, setRedemptionIds] = useState<string[] | null>(null);
+  const [redemptionResult, setRedemptionResult] = useState<{
+    isCorrect: boolean;
+    correctAnswer?: unknown;
+    explanation?: string;
+  } | null>(null);
+  const [redeemedCount, setRedeemedCount] = useState(0);
+
   useEffect(() => {
     const saved = loadStudentSession();
     if (saved) {
@@ -143,6 +152,9 @@ function SoloGameContent({ examId }: { examId: string }) {
         savedAt: new Date().toISOString(),
       });
     }
+    setRedemptionIds(null);
+    setRedemptionResult(null);
+    setRedeemedCount(0);
     setAnswers({});
     setQIndex(0);
     setStartedAtMs(Date.now());
@@ -150,9 +162,66 @@ function SoloGameContent({ examId }: { examId: string }) {
     setPhase("playing");
   };
 
+  const activeQuestions =
+    exam && redemptionIds && redemptionIds.length > 0
+      ? exam.questions.filter((q) => redemptionIds.includes(q.id))
+      : exam?.questions || [];
+
+  const startRedemption = () => {
+    const missed = gradedDetails.filter((d) => !d.isCorrect).map((d) => d.questionId);
+    if (missed.length === 0) return;
+    setRedemptionIds(missed);
+    setRedemptionResult(null);
+    setRedeemedCount(0);
+    setShortInput("");
+    setTfInput({});
+    setQIndex(0);
+    setPhase("playing");
+  };
+
+  const advanceRedemption = () => {
+    setRedemptionResult(null);
+    setShortInput("");
+    setTfInput({});
+    if (qIndex + 1 < activeQuestions.length) {
+      setQIndex(qIndex + 1);
+    } else {
+      setRedemptionIds(null);
+      setPhase("finished");
+      playSfx("victory");
+    }
+  };
+
   const commitQuestionAnswer = async (val: unknown) => {
     if (!exam) return;
-    const currentQ = exam.questions[qIndex];
+    const currentQ = activeQuestions[qIndex];
+    if (!currentQ) return;
+
+    // If inside Redemption Retry Mode: check immediately against gradedDetails key without overwriting official score
+    if (redemptionIds) {
+      const refDetail = gradedDetails.find((d) => d.questionId === currentQ.id);
+      const expected = refDetail?.correctAnswer;
+      let right = false;
+      if (typeof expected === "string" && typeof val === "string") {
+        right = val.trim().toLowerCase() === expected.trim().toLowerCase();
+      } else if (expected && typeof expected === "object" && val && typeof val === "object") {
+        right = JSON.stringify(val) === JSON.stringify(expected);
+      }
+      playSfx(right ? "correct" : "wrong");
+      if (right) {
+        setRedeemedCount((c) => c + 1);
+        setGradedDetails((prev) =>
+          prev.map((d) => (d.questionId === currentQ.id ? { ...d, isCorrect: true } : d))
+        );
+      }
+      setRedemptionResult({
+        isCorrect: right,
+        correctAnswer: expected,
+        explanation: refDetail?.explanation,
+      });
+      return;
+    }
+
     const nextAnswers = { ...answers, [currentQ.id]: val };
     setAnswers(nextAnswers);
     setShortInput("");
@@ -436,6 +505,18 @@ function SoloGameContent({ examId }: { examId: string }) {
             )}
 
             <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              {gradedDetails.some((d) => !d.isCorrect) && (
+                <button
+                  type="button"
+                  onClick={startRedemption}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-lg animate-pulse"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    Phục thù {gradedDetails.filter((d) => !d.isCorrect).length} câu vừa sai (Ôn lại ngay)
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setPhase("setup")}
@@ -445,12 +526,17 @@ function SoloGameContent({ examId }: { examId: string }) {
                 <span>Chơi lại phá kỷ lục</span>
               </button>
               <Link
-                href="/arcade"
+                href="/"
                 className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs"
               >
-                Sang Arcade Toán THPT
+                Về trang chủ
               </Link>
             </div>
+            {redeemedCount > 0 && (
+              <div className="text-xs font-bold text-emerald-400">
+                🎯 Tuyệt vời! Em đã phục thù thành công {redeemedCount} câu sai trong phiên này!
+              </div>
+            )}
           </div>
 
           {/* Solutions Review */}
@@ -496,14 +582,16 @@ function SoloGameContent({ examId }: { examId: string }) {
     );
   }
 
-  // Playing view
-  const currentQ = exam.questions[qIndex];
+  // Playing view (normal or Redemption retry)
+  const currentQ = activeQuestions[qIndex] || exam.questions[0];
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-4 sm:p-6">
       <div className="max-w-xl mx-auto w-full flex items-center justify-between pb-3 border-b border-slate-800 text-xs font-bold">
-        <span className="text-amber-400">
-          Thử thách {qIndex + 1} / {exam.questions.length}
+        <span className={redemptionIds ? "text-orange-400" : "text-amber-400"}>
+          {redemptionIds
+            ? `🔥 Phục thù câu sai ${qIndex + 1} / ${activeQuestions.length}`
+            : `Thử thách ${qIndex + 1} / ${exam.questions.length}`}
         </span>
         <span className="flex items-center gap-1.5 font-mono text-emerald-300">
           <Clock className="w-3.5 h-3.5" />
@@ -524,6 +612,34 @@ function SoloGameContent({ examId }: { examId: string }) {
           />
         </div>
 
+        {redemptionResult ? (
+          <div
+            className={`p-5 rounded-3xl border-2 space-y-3 ${
+              redemptionResult.isCorrect
+                ? "bg-emerald-950/70 border-emerald-400 text-emerald-100"
+                : "bg-rose-950/70 border-rose-400 text-rose-100"
+            }`}
+          >
+            <div className="text-base font-black">
+              {redemptionResult.isCorrect
+                ? "🎉 Phục thù thành công! Em đã nắm vững câu này!"
+                : `💡 Chưa chính xác — Đáp án đúng: ${JSON.stringify(redemptionResult.correctAnswer)}`}
+            </div>
+            {redemptionResult.explanation && (
+              <div className="p-3 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-slate-200 leading-relaxed">
+                <strong>Hướng dẫn giải:</strong> <MathText content={redemptionResult.explanation} />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={advanceRedemption}
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs uppercase cursor-pointer"
+            >
+              {qIndex + 1 < activeQuestions.length ? "Sang câu phục thù tiếp theo →" : "Hoàn tất Phục thù →"}
+            </button>
+          </div>
+        ) : (
+          <>
         {currentQ.type === "multiple_choice" && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {currentQ.options.map((opt) => (
@@ -604,6 +720,8 @@ function SoloGameContent({ examId }: { examId: string }) {
               <Send className="w-3.5 h-3.5" />
             </button>
           </div>
+        )}
+          </>
         )}
       </div>
 

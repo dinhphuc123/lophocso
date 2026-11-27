@@ -22,7 +22,9 @@ import {
   Maximize2,
   Trophy,
   Pause,
-  PlusCircle
+  PlusCircle,
+  Lock,
+  Unlock
 } from "lucide-react";
 import { RoomView, PlayerView, RoomControlCommand } from "@/lib/game-store";
 import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
@@ -678,16 +680,33 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             </div>
           )}
 
-          {/* Joined Players */}
+          {/* Joined Players + Kahoot-style Lock & Kick Controls */}
           <div className="max-w-3xl mx-auto pt-4">
-            <div className="text-xs font-semibold text-slate-400 mb-3 flex items-center justify-center gap-2">
-              <Users className="w-4 h-4 text-emerald-400" />
-              <span>Danh sách học sinh sẵn sàng ({playersList.length}):</span>
+            <div className="text-xs font-semibold text-slate-400 mb-3 flex flex-wrap items-center justify-center gap-3">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-emerald-400" />
+                <span>Danh sách học sinh sẵn sàng ({playersList.length}):</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => sendControl("toggle_lock")}
+                className={`px-3 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  room.isLocked
+                    ? "bg-rose-950/80 border-rose-500 text-rose-200 hover:bg-rose-900"
+                    : "bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-400 hover:text-white"
+                }`}
+                title={room.isLocked ? "Mở khóa để học sinh tiếp tục vào phòng" : "Khóa phòng chặn người lạ vào thêm"}
+              >
+                {room.isLocked ? <Lock className="w-3.5 h-3.5 text-rose-400" /> : <Unlock className="w-3.5 h-3.5 text-emerald-400" />}
+                <span>{room.isLocked ? "Đã khóa phòng (Bấm để mở)" : "Khóa phòng PIN"}</span>
+              </button>
             </div>
 
             {playersList.length === 0 ? (
               <div className="p-6 rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 text-xs text-slate-500 animate-pulse">
-                Đang đợi các em học sinh nhập mã PIN...
+                {room.isLocked
+                  ? "🔒 Phòng đang khóa — bấm 'Đã khóa phòng' ở trên để mở cho học sinh vào."
+                  : "Đang đợi các em học sinh nhập mã PIN..."}
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-center gap-2.5 max-h-48 overflow-y-auto p-2">
@@ -696,10 +715,19 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                   return (
                     <div
                       key={p.id}
-                      className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-bold text-slate-100 flex items-center gap-2 shadow-md animate-in fade-in zoom-in-95 duration-200"
+                      className="group px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700/80 hover:border-rose-500/60 text-xs font-bold text-slate-100 flex items-center gap-2 shadow-md animate-in fade-in zoom-in-95 duration-200"
                     >
                       <span className="text-base">{av.emoji}</span>
                       <span>{p.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => sendControl("kick_player", { playerId: p.id })}
+                        title={`Mời "${p.name}" ra khỏi phòng (tên không phù hợp / spam)`}
+                        aria-label={`Mời ${p.name} khỏi phòng`}
+                        className="ml-0.5 p-0.5 rounded-md text-slate-500 hover:text-rose-400 hover:bg-rose-950/80 opacity-60 group-hover:opacity-100 transition-all cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   );
                 })}
@@ -1426,6 +1454,28 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           </div>
         )}
       </div>
+
+      {/* Special Kahoot/Quizizz Bonus Awards (Whole-Class Motivation) */}
+      {room.bonusAwards && room.bonusAwards.length > 0 && (
+        <div className="max-w-3xl mx-auto w-full grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {room.bonusAwards.map((aw) => (
+            <div
+              key={aw.id}
+              className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-950/80 to-slate-900 border border-indigo-500/40 text-center space-y-1 shadow-lg"
+            >
+              <div className="text-2xl">{aw.icon}</div>
+              <div className="text-[11px] font-black uppercase tracking-wider text-indigo-300">
+                {aw.title}
+              </div>
+              <div className="text-sm font-black text-amber-300 flex items-center justify-center gap-1.5">
+                <span>{getAvatarInfo(aw.avatar).emoji}</span>
+                <span className="truncate">{aw.playerName}</span>
+              </div>
+              <div className="text-[10px] text-slate-400">{aw.subtitle}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Full Leaderboard Table */}
       <div className="max-w-xl mx-auto w-full rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-2">

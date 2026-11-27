@@ -20,7 +20,18 @@ export type RoomControlCommand =
   | "pause"
   | "resume"
   | "add_time"
-  | "rescue";
+  | "rescue"
+  | "toggle_lock"
+  | "kick_player";
+
+export interface BonusAwardSummary {
+  id: string;
+  icon: string;
+  title: string;
+  subtitle: string;
+  playerName: string;
+  avatar?: string;
+}
 
 export interface TeamScoreSummary {
   id: TeamId;
@@ -70,12 +81,14 @@ export interface RoomCreateOptions {
 
 export interface GamePlayer {
   id: string;
+  secret?: string;
   studentStt?: number;
   name: string;
   avatar?: string;
   teamId?: TeamId;
   score: number;
   streak: number;
+  maxStreak?: number;
   lives: number;
   crops: number;
   correctCount: number;
@@ -102,6 +115,7 @@ export interface GameRoom {
   rushDurationSec?: number;
   rushStartedAt?: number;
   teamMode?: boolean;
+  isLocked?: boolean;
   questionStats?: Record<number, { correct: number; wrong: number }>;
   state: RoomState;
   currentQuestionIndex: number;
@@ -159,8 +173,10 @@ export interface RoomView {
   pacingMode: GamePacingMode;
   rushDurationSec?: number;
   teamMode?: boolean;
+  isLocked: boolean;
   teamScores?: TeamScoreSummary[];
   hardestQuestions?: HardestQuestionSummary[];
+  bonusAwards?: BonusAwardSummary[];
   state: RoomState;
   currentQuestionIndex: number;
   totalQuestions: number;
@@ -218,9 +234,16 @@ export const joinGameRoom = (
   avatar?: string,
   existingId?: string,
   studentStt?: number,
-  teamId?: TeamId
+  teamId?: TeamId,
+  existingSecret?: string
 ): Promise<{ player: GamePlayer; room: GameRoom }> =>
-  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId);
+  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret);
+
+export const verifyPlayerSecretInRoom = (
+  pin: string,
+  playerId: string,
+  secret?: string
+): Promise<boolean> => gameEngine.verifyPlayerSecret(pin, playerId, secret);
 
 export const submitPlayerAnswer = (
   pin: string,
@@ -244,5 +267,5 @@ export const activateRushPowerUpInRoom = (
 export const updateRoomControl = (
   pin: string,
   action: RoomControlCommand,
-  payload?: { seconds?: number; reviveCount?: number }
+  payload?: { seconds?: number; reviveCount?: number; playerId?: string }
 ): Promise<GameRoom> => gameEngine.controlRoom(pin, action, payload);

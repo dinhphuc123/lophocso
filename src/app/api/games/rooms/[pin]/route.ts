@@ -8,9 +8,11 @@ import {
   TeamId,
   updateRoomControl,
   activateRushPowerUpInRoom,
+  verifyPlayerSecretInRoom,
   viewRoom,
 } from "@/lib/game-store";
-import { teacherOnly } from "@/lib/auth";
+import { isTeacher, teacherOnly } from "@/lib/auth";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { loadMergedClasses } from "@/app/api/classes/route";
 import { verifyClassStudentPin } from "@/lib/roster";
 
@@ -34,11 +36,20 @@ export async function POST(
 ) {
   try {
     const { pin } = await params;
+    const ip = clientIp(req);
+    // School Wi-Fi NAT friendly rate limit (600 req/min per room-IP allows 50 students simultaneously while stopping DoS floods)
+    if (!rateLimit(`room:${pin}:${ip}`, 600, 60_000)) {
+      return NextResponse.json({ success: false, error: "Quá nhiều yêu cầu, vui lòng thử lại sau giây lát" }, { status: 429 });
+    }
+
     const body = await req.json();
     const { action } = body;
 
     if (action === "join") {
-      const { playerName, avatar, playerId, studentStt, studentPin, className, teamId } = body;
+      if (!rateLimit(`join:${pin}:${ip}`, 80, 60_000)) {
+        return NextResponse.json({ success: false, error: "Tốc độ vào phòng quá nhanh, thử lại sau 1 phút" }, { status: 429 });
+      }
+      const { playerName, avatar, playerId, playerSecret, studentStt, studentPin, className, teamId } = body;
 
       let resolvedName = typeof playerName === "string" ? playerName.trim().slice(0, 60) : "";
       let resolvedStt = typeof studentStt === "number" ? studentStt : undefined;
@@ -52,6 +63,12 @@ export async function POST(
         if (targetCls) {
           const verified = verifyClassStudentPin(targetCls, resolvedStt, studentPin);
           if (!verified) {
+            if (!rateLimit(`badpin:${pin}:${ip}`, 15, 60_000)) {
+              return NextResponse.json(
+                { success: false, error: "Nhập sai PIN quá nhiều lần, vui lòng đợi 1 phút!" },
+                { status: 429 }
+              );
+            }
             return NextResponse.json(
               { success: false, error: "Mã PIN 4 số của học sinh không chính xác!" },
               { status: 401 }
@@ -77,19 +94,30 @@ export async function POST(
         safeAvatar,
         typeof playerId === "string" ? playerId : undefined,
         resolvedStt,
-        safeTeamId
+        safeTeamId,
+        typeof playerSecret === "string" ? playerSecret : undefined
       );
+      const roomView = viewRoom(res.room);
+      const publicMe = roomView.players.find((p) => p.id === res.player.id) || res.player;
       return NextResponse.json({
         success: true,
-        player: res.player,
-        room: viewRoom(res.room),
+        player: publicMe,
+        playerSecret: res.player.secret,
+        room: roomView,
       });
     }
 
     if (action === "answer") {
-      const { playerId, questionIndex, answer } = body;
+      const { playerId, playerSecret, questionIndex, answer } = body;
       if (typeof playerId !== "string" || !playerId) {
         return NextResponse.json({ success: false, error: "Thiếu playerId" }, { status: 400 });
+      }
+      const teacherBypass = await isTeacher(req);
+      if (!teacherBypass && !(await verifyPlayerSecretInRoom(pin, playerId, playerSecret))) {
+        return NextResponse.json(
+          { success: false, error: "Phiên người chơi không hợp lệ hoặc đã hết hạn" },
+          { status: 403 }
+        );
       }
       const res = await submitPlayerAnswer(pin, playerId, Number(questionIndex) || 0, answer);
       return NextResponse.json({
@@ -103,9 +131,16 @@ export async function POST(
     }
 
     if (action === "open_box") {
-      const { playerId, boxIndex, targetPlayerId } = body;
+      const { playerId, playerSecret, boxIndex, targetPlayerId } = body;
       if (typeof playerId !== "string" || typeof boxIndex !== "number") {
         return NextResponse.json({ success: false, error: "Thiếu thông tin mở hộp" }, { status: 400 });
+      }
+      const teacherBypass = await isTeacher(req);
+      if (!teacherBypass && !(await verifyPlayerSecretInRoom(pin, playerId, playerSecret))) {
+        return NextResponse.json(
+          { success: false, error: "Phiên người chơi không hợp lệ hoặc đã hết hạn" },
+          { status: 403 }
+        );
       }
       const res = await openMysteryBoxInRoom(
         pin,
@@ -122,9 +157,16 @@ export async function POST(
     }
 
     if (action === "use_powerup") {
-      const { playerId } = body;
+      const { playerId, playerSecret } = body;
       if (typeof playerId !== "string" || !playerId) {
         return NextResponse.json({ success: false, error: "Thiếu playerId" }, { status: 400 });
+      }
+      const teacherBypass = await isTeacher(req);
+      if (!teacherBypass && !(await verifyPlayerSecretInRoom(pin, playerId, playerSecret))) {
+        return NextResponse.json(
+          { success: false, error: "Phiên người chơi không hợp lệ hoặc đã hết hạn" },
+          { status: 403 }
+        );
       }
       const res = await activateRushPowerUpInRoom(pin, playerId);
       return NextResponse.json({
@@ -143,6 +185,7 @@ export async function POST(
       const updated = await updateRoomControl(pin, command, {
         seconds: typeof body.seconds === "number" ? body.seconds : undefined,
         reviveCount: typeof body.reviveCount === "number" ? body.reviveCount : undefined,
+        playerId: typeof body.playerId === "string" ? body.playerId : undefined,
       });
       return NextResponse.json({ success: true, room: viewRoom(updated) });
     }

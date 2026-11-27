@@ -39,6 +39,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
 
   const [room, setRoom] = useState<RoomView | null>(null);
   const [player, setPlayer] = useState<PlayerView | null>(null);
+  const [playerSecret, setPlayerSecret] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,10 +64,12 @@ function PlaySessionContent({ pin }: { pin: string }) {
     setMuted(nextMuted);
   };
 
-  // 1. Join room (persisting player id per browser tab via sessionStorage so multiple tabs don't collide)
+  // 1. Join room (persisting player id & anti-spoofing secret per browser tab via sessionStorage)
   useEffect(() => {
     const storageKey = `dethiso_player_${pin}`;
+    const secretKey = `dethiso_secret_${pin}`;
     const savedId = typeof window !== "undefined" ? sessionStorage.getItem(storageKey) : null;
+    const savedSecret = typeof window !== "undefined" ? sessionStorage.getItem(secretKey) : null;
 
     const join = async () => {
       try {
@@ -76,6 +79,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
           body: JSON.stringify({
             action: "join",
             playerId: savedId || undefined,
+            playerSecret: savedSecret || undefined,
             studentStt: initialStt,
             playerName: initialName || (savedId ? "Học sinh" : `Học sinh ${Math.floor(10 + Math.random() * 90)}`),
             avatar: initialAvatar,
@@ -85,8 +89,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
         if (data.success && data.player && data.room) {
           setPlayer(data.player);
           setRoom(data.room);
+          const sec = typeof data.playerSecret === "string" ? data.playerSecret : savedSecret;
+          if (sec) setPlayerSecret(sec);
           try {
             sessionStorage.setItem(storageKey, data.player.id);
+            if (sec) sessionStorage.setItem(secretKey, sec);
           } catch {}
         } else {
           setError(data.error || "Không thể tham gia phòng");
@@ -114,6 +121,14 @@ function PlaySessionContent({ pin }: { pin: string }) {
       if (me) {
         setPlayer(me);
         if (me.answered) setHasSubmittedThisQ(true);
+      } else if (view.state === "lobby") {
+        // Kicked by teacher from lobby
+        try {
+          sessionStorage.removeItem(`dethiso_player_${pin}`);
+          sessionStorage.removeItem(`dethiso_secret_${pin}`);
+        } catch {}
+        setPlayer(null);
+        setError("Giáo viên đã mời bạn rời khỏi phòng chờ. Vui lòng đặt tên nghiêm túc và vào lại nhé!");
       }
     };
 
@@ -242,6 +257,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
         body: JSON.stringify({
           action: "answer",
           playerId: player.id,
+          playerSecret: playerSecret || undefined,
           questionIndex: qIdx,
           answer: ans,
         }),
@@ -285,6 +301,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
         body: JSON.stringify({
           action: "open_box",
           playerId: player.id,
+          playerSecret: playerSecret || undefined,
           boxIndex,
         }),
       });
@@ -393,6 +410,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
                             body: JSON.stringify({
                               action: "join",
                               playerId: player.id,
+                              playerSecret: playerSecret || undefined,
                               playerName: player.name,
                               avatar: player.avatar,
                               studentStt: player.studentStt,
@@ -680,7 +698,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
       const res = await fetch(`/api/games/rooms/${pin}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "use_powerup", playerId: player.id }),
+        body: JSON.stringify({ action: "use_powerup", playerId: player.id, playerSecret: playerSecret || undefined }),
       });
       const data = await res.json();
       if (data.success && data.room) {

@@ -4,8 +4,10 @@ import { getCyberGatesPresetExam } from "../cyber-gates-presets";
 import { toPublicQuestion } from "../sanitize";
 import { matchShort } from "../grader";
 import { inferQuestionTimeSec } from "../question-timer";
+import { safeEqual } from "../auth";
 import { GameRoomAdapter, getGameRoomAdapter } from "../redis-adapter";
 import type {
+  BonusAwardSummary,
   GameControlMode,
   GameMode,
   GamePacingMode,
@@ -560,6 +562,68 @@ export class GameRoomEngine {
         .slice(0, 3);
     }
 
+    let bonusAwards: BonusAwardSummary[] | undefined;
+    if (room.state === "ended" && players.length > 0) {
+      const rawPlayers = Object.values(room.players);
+      const awards: BonusAwardSummary[] = [];
+
+      // 1. Sharpshooter: Highest accuracy with at least 2 answered questions
+      const sharpCandidates = rawPlayers
+        .filter((p) => (p.answeredCount ?? 0) >= 2 && (p.correctCount ?? 0) >= 2)
+        .map((p) => ({
+          p,
+          acc: Math.round(((p.correctCount ?? 0) / Math.max(1, p.answeredCount ?? 1)) * 100),
+        }))
+        .sort((a, b) => b.acc - a.acc || (b.p.correctCount ?? 0) - (a.p.correctCount ?? 0));
+      if (sharpCandidates[0] && sharpCandidates[0].acc >= 70) {
+        const w = sharpCandidates[0];
+        awards.push({
+          id: "sharpshooter",
+          icon: "🎯",
+          title: "Xạ Thủ Bách Phát Bách Trúng",
+          subtitle: `Chính xác ${w.acc}% (${w.p.correctCount}/${w.p.answeredCount} câu)`,
+          playerName: w.p.name,
+          avatar: w.p.avatar,
+        });
+      }
+
+      // 2. Combo King: Longest streak (maxStreak >= 2)
+      const comboCandidates = rawPlayers
+        .map((p) => ({ p, best: Math.max(p.maxStreak ?? 0, p.streak ?? 0) }))
+        .filter((x) => x.best >= 2)
+        .sort((a, b) => b.best - a.best || b.p.score - a.p.score);
+      if (comboCandidates[0]) {
+        const w = comboCandidates[0];
+        awards.push({
+          id: "combo_king",
+          icon: "⚡",
+          title: "Chuỗi Combo Bất Bại",
+          subtitle: `Liên tiếp ${w.best} câu đúng không trượt`,
+          playerName: w.p.name,
+          avatar: w.p.avatar,
+        });
+      }
+
+      // 3. Iron Will / Rising Star: Most active outside Top 1 (or Top 1 if solo)
+      const top1Id = players[0]?.id;
+      const ironCandidates = rawPlayers
+        .filter((p) => (rawPlayers.length > 1 ? p.id !== top1Id : true) && (p.answeredCount ?? 0) >= 1)
+        .sort((a, b) => (b.answeredCount ?? 0) - (a.answeredCount ?? 0) || b.score - a.score);
+      if (ironCandidates[0]) {
+        const w = ironCandidates[0];
+        awards.push({
+          id: "iron_will",
+          icon: "🚀",
+          title: "Chiến Binh Bứt Tốc",
+          subtitle: `Nỗ lực chinh phục ${w.answeredCount} câu (${w.score}đ)`,
+          playerName: w.name,
+          avatar: w.avatar,
+        });
+      }
+
+      if (awards.length > 0) bonusAwards = awards;
+    }
+
     return {
       pin: room.pin,
       examId: room.examId,
@@ -570,8 +634,10 @@ export class GameRoomEngine {
       pacingMode: room.pacingMode || "synchronized",
       rushDurationSec: room.rushDurationSec,
       teamMode: Boolean(room.teamMode),
+      isLocked: Boolean(room.isLocked),
       teamScores,
       hardestQuestions,
+      bonusAwards,
       state: room.state,
       currentQuestionIndex: room.currentQuestionIndex,
       totalQuestions: room.totalQuestions,
@@ -600,13 +666,25 @@ export class GameRoomEngine {
     };
   }
 
+  async verifyPlayerSecret(pin: string, playerId: string, secret?: string): Promise<boolean> {
+    const room = await this.getAdapter().get(pin);
+    if (!room) return false;
+    const player = room.players[playerId];
+    if (!player) return false;
+    // Legacy/pre-populated players without a secret yet cannot be spoofed remotely unless teacher-authenticated
+    if (!player.secret) return false;
+    if (!secret || typeof secret !== "string") return false;
+    return safeEqual(player.secret, secret);
+  }
+
   async joinRoom(
     pin: string,
     playerName: string,
     avatar?: string,
     existingId?: string,
     studentStt?: number,
-    teamId?: TeamId
+    teamId?: TeamId,
+    existingSecret?: string
   ): Promise<{ player: GamePlayer; room: GameRoom }> {
     return this.withRoomLock(pin, async () => {
       const room = await this.getAdapter().get(pin);
@@ -615,20 +693,32 @@ export class GameRoomEngine {
       const validTeam: TeamId | undefined =
         teamId && TEAM_DEFS.some((t) => t.id === teamId) ? teamId : undefined;
 
+      // Reconnect existing player ONLY if secret matches (prevents F12 playerId hijacking)
       if (existingId && room.players[existingId]) {
         const p = room.players[existingId];
-        if (avatar) p.avatar = avatar;
-        if (typeof studentStt === "number") p.studentStt = studentStt;
-        if (validTeam) p.teamId = validTeam;
-        if (playerName.trim()) p.name = playerName.trim().slice(0, 40);
-        await this.notify(room);
-        return { player: p, room };
+        const secretOk = !p.secret || (typeof existingSecret === "string" && safeEqual(p.secret, existingSecret));
+        if (secretOk) {
+          if (!p.secret) p.secret = crypto.randomUUID();
+          if (avatar) p.avatar = avatar;
+          if (typeof studentStt === "number") p.studentStt = studentStt;
+          if (validTeam) p.teamId = validTeam;
+          if (playerName.trim()) p.name = playerName.trim().slice(0, 40);
+          await this.notify(room);
+          return { player: p, room };
+        }
+        // Mismatched secret -> ignore existingId so attacker cannot overwrite victim
+        existingId = undefined;
       }
 
-      // Match by studentStt if pre-populated (e.g. Plickers roster or reconnect)
+      if (room.isLocked) {
+        throw new Error("Phòng thi đã được Giáo viên khóa, không nhận thêm người mới!");
+      }
+
+      // Match by studentStt if pre-populated (e.g. Plickers roster or verified class PIN join)
       if (typeof studentStt === "number" && studentStt > 0) {
         const byStt = Object.values(room.players).find((p) => p.studentStt === studentStt);
         if (byStt) {
+          if (!byStt.secret) byStt.secret = crypto.randomUUID();
           if (avatar) byStt.avatar = avatar;
           if (validTeam) byStt.teamId = validTeam;
           await this.notify(room);
@@ -656,12 +746,14 @@ export class GameRoomEngine {
 
       const player: GamePlayer = {
         id,
+        secret: crypto.randomUUID(),
         studentStt,
         name,
         avatar: avatar || "fox",
         teamId: defaultTeam,
         score: 0,
         streak: 0,
+        maxStreak: 0,
         lives: strategy.initialLives,
         crops: 0,
         correctCount: 0,
@@ -728,6 +820,7 @@ export class GameRoomEngine {
       player.answeredCount = (player.answeredCount ?? 0) + 1;
       if (isCorrect) {
         player.streak += 1;
+        player.maxStreak = Math.max(player.maxStreak ?? 0, player.streak);
         player.correctCount = (player.correctCount ?? 0) + 1;
       } else {
         player.streak = 0;
@@ -955,7 +1048,7 @@ export class GameRoomEngine {
   async controlRoom(
     pin: string,
     action: RoomControlCommand,
-    payload: { seconds?: number; reviveCount?: number } = {}
+    payload: { seconds?: number; reviveCount?: number; playerId?: string } = {}
   ): Promise<GameRoom> {
     return this.withRoomLock(pin, async () => {
       const room = await this.getRoom(pin);
@@ -972,7 +1065,18 @@ export class GameRoomEngine {
         room.pausedRemainingMs = undefined;
       };
 
-      if (action === "start") {
+      if (action === "toggle_lock") {
+        room.isLocked = !room.isLocked;
+        room.lastEventBanner = room.isLocked
+          ? "🔒 Giáo viên đã khóa phòng thi (chặn người lạ vào thêm)"
+          : "🔓 Giáo viên đã mở khóa phòng thi";
+      } else if (action === "kick_player") {
+        if (payload.playerId && room.players[payload.playerId]) {
+          const kickedName = room.players[payload.playerId].name;
+          delete room.players[payload.playerId];
+          room.lastEventBanner = `🚫 Đã mời "${kickedName}" rời khỏi phòng thi`;
+        }
+      } else if (action === "start") {
         if (room.state !== "lobby") throw new Error("Trận đấu đã bắt đầu");
         const count = Object.keys(room.players).length;
         if (count === 0) throw new Error("Chưa có học sinh nào vào phòng");

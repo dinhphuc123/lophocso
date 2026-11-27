@@ -114,7 +114,10 @@ function PlayIndexForm() {
           savedAt: new Date().toISOString(),
         });
         try {
-          localStorage.setItem(`dethiso_player_${cleanRoomPin}`, data.player.id);
+          sessionStorage.setItem(`dethiso_player_${cleanRoomPin}`, data.player.id);
+          if (data.playerSecret) {
+            sessionStorage.setItem(`dethiso_secret_${cleanRoomPin}`, data.playerSecret);
+          }
         } catch {}
         router.push(
           `/play/${cleanRoomPin}?name=${encodeURIComponent(data.player.name)}&avatar=${selectedAvatar}&stt=${studentStt}`

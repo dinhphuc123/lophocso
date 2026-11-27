@@ -13,8 +13,19 @@ export function teacherPassword(): string | undefined {
   return "giaovien";
 }
 
+declare global {
+  var __runtimeAuthSecret: string | undefined;
+}
+
 export function getAuthSecret(): string {
-  return process.env.AUTH_SECRET || process.env.TEACHER_PASSWORD || "lophocso-dev-only-secret-2026";
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  if (process.env.TEACHER_PASSWORD) return process.env.TEACHER_PASSWORD;
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) return process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (process.env.SUPABASE_SERVICE_KEY) return process.env.SUPABASE_SERVICE_KEY;
+  if (process.env.NODE_ENV === "production") {
+    return (globalThis.__runtimeAuthSecret ??= `${crypto.randomUUID()}-${crypto.randomUUID()}`);
+  }
+  return "lophocso-dev-only-secret-2026";
 }
 
 export function safeEqual(a: string, b: string): boolean {
