@@ -79,7 +79,7 @@ test("game-v2: 4-Team Mobile mode lets students self-select teams and aggregates
   assert.equal(view.teamScores[0].id, "team_1");
 });
 
-test("game-v2: Time Rush grants a random Power-up on correct answer and activates it cleanly", async () => {
+test("game-v2: Time Rush grants a random Power-up on streak >= 2 and enforces freeze immunity", async () => {
   const adapter = new MemoryRoomAdapter();
   const engine = new GameRoomEngine(() => adapter);
   const room = engine.buildRoomFromExam(SAMPLE_EXAM, "race", {
@@ -94,16 +94,41 @@ test("game-v2: Time Rush grants a random Power-up on correct answer and activate
   const p2 = await engine.joinRoom(room.pin, "Bình", "owl");
   await engine.controlRoom(room.pin, "start");
 
+  // 1st correct answer (streak = 1): no power-up yet (balanced anti-spam)
   await engine.submitAnswer(room.pin, p1.player.id, 0, "A");
-  const afterAns = await engine.getRoom(room.pin);
-  assert.ok(afterAns);
-  const me = afterAns.players[p1.player.id];
-  assert.ok(me.powerUp, "Should receive a random power-up after a correct answer in rush mode");
+  const afterFirst = await engine.getRoom(room.pin);
+  assert.ok(afterFirst);
+  assert.equal(afterFirst.players[p1.player.id].powerUp, undefined);
+
+  // 2nd consecutive correct answer (streak = 2): grants power-up
+  await engine.submitAnswer(room.pin, p1.player.id, 1, "A");
+  const afterSecond = await engine.getRoom(room.pin);
+  assert.ok(afterSecond);
+  const me = afterSecond.players[p1.player.id];
+  assert.ok(me.powerUp, "Should receive a random power-up on streak >= 2 in rush mode");
 
   const act = await engine.usePowerUp(room.pin, p1.player.id);
   assert.ok(act.banner.length > 0);
   assert.equal(act.room.players[p1.player.id].powerUp, undefined);
-  assert.ok(p2.player.id);
+
+  // Verify freeze immunity: manually grant freeze twice to p1 targeting p2
+  const current = await engine.getRoom(room.pin);
+  assert.ok(current);
+  current.players[p1.player.id].powerUp = "freeze";
+  current.players[p2.player.id].hasShield = false;
+  current.players[p2.player.id].frozenUntil = undefined;
+  current.players[p2.player.id].freezeImmuneUntil = undefined;
+  await adapter.save(current);
+
+  const f1 = await engine.usePowerUp(room.pin, p1.player.id);
+  assert.ok((f1.room.players[p2.player.id].frozenUntil ?? 0) > Date.now());
+  assert.ok((f1.room.players[p2.player.id].freezeImmuneUntil ?? 0) > Date.now() + 8000);
+
+  // Second freeze while p2 is immune must fallback to +80đ instead of permafrosting
+  f1.room.players[p1.player.id].powerUp = "freeze";
+  await adapter.save(f1.room);
+  const f2 = await engine.usePowerUp(room.pin, p1.player.id);
+  assert.ok(f2.banner.includes("miễn nhiễm"));
 });
 
 test("game-v2: Ended room reports hardestQuestions (Top 3 most-missed with explanation)", async () => {
@@ -133,19 +158,4 @@ test("game-v2: Ended room reports hardestQuestions (Top 3 most-missed with expla
   assert.equal(view.hardestQuestions[0].wrongRate, 100);
   assert.equal(view.hardestQuestions[0].correctAnswer, "A");
   assert.equal(view.hardestQuestions[0].explanation, "$(x^2)' = 2x$");
-});
-
-test("game-v2: Arcade PIN room generates playable THPT Math questions directly from arcadeGameId", async () => {
-  const adapter = new MemoryRoomAdapter();
-  const engine = new GameRoomEngine(() => adapter);
-  const room = await engine.createRoom("arcade:doan-do-thi", "race", {
-    controlMode: "mobile_pin",
-    pacingMode: "rush",
-    arcadeGameId: "doan-do-thi",
-    arcadeQuestionCount: 10,
-  });
-
-  assert.equal(room.totalQuestions, 10);
-  assert.ok(room.examTitle.includes("Đoán Đồ Thị"));
-  assert.equal(room.questions[0].type, "multiple_choice");
 });

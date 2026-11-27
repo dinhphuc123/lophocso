@@ -1,8 +1,6 @@
 import { Exam, Question } from "../types";
 import { getExamWithFallback } from "../supabase";
 import { getCyberGatesPresetExam } from "../cyber-gates-presets";
-import { ARCADE_GAMES, type MathArcadeGameId } from "../arcade-catalog";
-import { generateMathArcadeSession } from "../math-arcade-generator";
 import { toPublicQuestion } from "../sanitize";
 import { matchShort } from "../grader";
 import { inferQuestionTimeSec } from "../question-timer";
@@ -33,36 +31,6 @@ const TEAM_DEFS: Array<{ id: TeamId; label: string; color: string }> = [
 ];
 
 const RUSH_POWERUP_POOL: RushPowerUpKind[] = ["double", "shield", "steal_15", "freeze"];
-
-function buildArcadeSyntheticExam(arcadeGameId: MathArcadeGameId, count = 12): Exam {
-  const game = ARCADE_GAMES.find((g) => g.id === arcadeGameId);
-  const title = game ? `Math Arcade: ${game.title}` : `Math Arcade: ${arcadeGameId}`;
-  const challenges = generateMathArcadeSession(arcadeGameId, Math.max(6, Math.min(25, count)), Date.now());
-  const questions: Question[] = challenges.map((ch, idx) => ({
-    id: `arc_${arcadeGameId}_${idx + 1}`,
-    type: "multiple_choice",
-    text: ch.promptLatex,
-    options: ch.options.map((o) => ({ id: o.id, text: o.latex })),
-    correctAnswer: ch.correctId,
-    explanation: ch.explanationLatex,
-    level: "TH",
-    timeLimitSec: 25,
-    imageUrl: ch.svgMarkup
-      ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(ch.svgMarkup)}`
-      : undefined,
-  }));
-
-  return {
-    id: `arcade:${arcadeGameId}`,
-    title,
-    subject: "Toán học",
-    status: "open",
-    durationMinutes: 10,
-    targetClass: "Toàn trường",
-    createdAt: new Date().toISOString(),
-    questions,
-  };
-}
 
 export const BOMB_LIVES = 3;
 const MAX_PLAYERS = 150;
@@ -472,14 +440,7 @@ export class GameRoomEngine {
   }
 
   async createRoom(examId: string, mode: GameMode, opts: RoomCreateOptions = {}): Promise<GameRoom> {
-    let exam: Exam | undefined;
-    const arcadeId =
-      opts.arcadeGameId || (examId.startsWith("arcade:") ? examId.slice("arcade:".length) : undefined);
-    if (arcadeId) {
-      exam = buildArcadeSyntheticExam(arcadeId as MathArcadeGameId, opts.arcadeQuestionCount || 12);
-    } else {
-      exam = getCyberGatesPresetExam(examId) || (await getExamWithFallback(examId));
-    }
+    const exam = getCyberGatesPresetExam(examId) || (await getExamWithFallback(examId));
     if (!exam) throw new Error("Không tìm thấy đề thi");
     const room = this.buildRoomFromExam(exam, mode, opts);
     room.pin = await this.generatePin();
@@ -784,8 +745,8 @@ export class GameRoomEngine {
       strategy.onAnswer?.(room, player, isCorrect, earnedScore);
       player.lastAnswer = { questionIndex: effectiveIndex, answer, isCorrect, earnedScore };
 
-      // In Time Rush mode, every correct answer grants a random Power-up if slot is empty
-      if (isRush && isCorrect && !player.powerUp) {
+      // In Time Rush mode, a 2+ correct streak grants a random Power-up if slot is empty (prevents spam)
+      if (isRush && isCorrect && !player.powerUp && player.streak >= 2) {
         const pick = RUSH_POWERUP_POOL[Math.floor(Math.random() * RUSH_POWERUP_POOL.length)];
         player.powerUp = pick;
       }
@@ -966,11 +927,16 @@ export class GameRoomEngine {
           break;
         case "freeze":
           if (topOpponent) {
+            const now = Date.now();
             if (topOpponent.hasShield) {
               topOpponent.hasShield = false;
               banner = `🛡️ ${topOpponent.name} dùng Khiên hóa giải Đóng Băng của ${player.name}!`;
+            } else if (topOpponent.freezeImmuneUntil && now < topOpponent.freezeImmuneUntil) {
+              player.score += 80;
+              banner = `❄️ ${topOpponent.name} đang miễn nhiễm đóng băng — ${player.name} nhận +80đ băng giá!`;
             } else {
-              topOpponent.frozenUntil = Date.now() + 5000;
+              topOpponent.frozenUntil = now + 5000;
+              topOpponent.freezeImmuneUntil = now + 13000; // 5s frozen + 8s post-freeze immunity
               banner = `❄️ ${player.name} ĐÓNG BĂNG ${topOpponent.name} trong 5 giây!`;
             }
           } else {

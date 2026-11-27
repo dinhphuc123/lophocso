@@ -63,8 +63,6 @@ export interface RoomCreateOptions {
   pacingMode?: GamePacingMode;
   rushDurationSec?: number;
   teamMode?: boolean;
-  arcadeGameId?: string;
-  arcadeQuestionCount?: number;
   className?: string;
   initialRoster?: Array<{ stt: number; name: string }>;
   questionTimers?: Record<string, number>;
@@ -86,6 +84,7 @@ export interface GamePlayer {
   powerUp?: RushPowerUpKind;
   doubleNext?: boolean;
   frozenUntil?: number;
+  freezeImmuneUntil?: number;
   pendingBoxOpens?: number;
   rushQuestionIndex?: number;
   lastEventAt?: number;

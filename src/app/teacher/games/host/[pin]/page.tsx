@@ -290,18 +290,28 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
         .catch(() => {});
     };
 
-    const startPolling = () => {
-      if (fallbackTimer) return;
-      fallbackTimer = setInterval(pollOnce, 1500);
+    const stopPolling = () => {
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer);
+        fallbackTimer = null;
+      }
     };
 
-    // Immediate fetch so view renders without waiting for SSE initial handshake
+    const startPolling = () => {
+      if (fallbackTimer) return;
+      fallbackTimer = setInterval(pollOnce, 2000);
+    };
+
+    // Immediate single fetch so view renders without waiting for SSE handshake
     pollOnce();
-    startPolling();
 
     try {
       es = new EventSource(`/api/games/rooms/${pin}/events`);
+      es.onopen = () => {
+        stopPolling();
+      };
       es.onmessage = (e) => {
+        stopPolling();
         try {
           const view = JSON.parse(e.data) as RoomView;
           applyRoom(view);
@@ -321,7 +331,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
     return () => {
       es?.close();
-      if (fallbackTimer) clearInterval(fallbackTimer);
+      stopPolling();
     };
   }, [pin]);
 
@@ -338,7 +348,13 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     if (room.isPaused || room.pacingMode === "untimed" || room.timeLimitSec === 0) return;
 
     const timer = setInterval(() => {
-      setHostCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+      setHostCountdown((prev) => {
+        const next = prev > 0 ? prev - 1 : 0;
+        if (next > 0 && next <= 5) {
+          playSfx("countdown");
+        }
+        return next;
+      });
     }, 1000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -909,8 +925,16 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             </div>
 
             {room.pacingMode !== "rush" && (
-              <div className="px-3 py-1.5 rounded-xl bg-blue-950 border border-blue-800 text-blue-300 text-xs font-bold">
-                Đã nộp: {answeredCount}/{playersList.length}
+              <div className="px-3 py-1.5 rounded-xl bg-blue-950 border border-blue-800 text-blue-200 text-xs font-bold flex items-center gap-2">
+                <span>Đã khóa: {answeredCount}/{playersList.length}</span>
+                <div className="w-16 h-1.5 rounded-full bg-slate-800 overflow-hidden hidden sm:block">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-300"
+                    style={{
+                      width: `${playersList.length > 0 ? Math.min(100, Math.round((answeredCount / playersList.length) * 100)) : 0}%`,
+                    }}
+                  />
+                </div>
               </div>
             )}
           </div>

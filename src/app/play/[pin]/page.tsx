@@ -63,10 +63,10 @@ function PlaySessionContent({ pin }: { pin: string }) {
     setMuted(nextMuted);
   };
 
-  // 1. Join room (persisting player id across page reloads)
+  // 1. Join room (persisting player id per browser tab via sessionStorage so multiple tabs don't collide)
   useEffect(() => {
     const storageKey = `dethiso_player_${pin}`;
-    const savedId = typeof window !== "undefined" ? localStorage.getItem(storageKey) : null;
+    const savedId = typeof window !== "undefined" ? sessionStorage.getItem(storageKey) : null;
 
     const join = async () => {
       try {
@@ -86,7 +86,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
           setPlayer(data.player);
           setRoom(data.room);
           try {
-            localStorage.setItem(storageKey, data.player.id);
+            sessionStorage.setItem(storageKey, data.player.id);
           } catch {}
         } else {
           setError(data.error || "Không thể tham gia phòng");
@@ -101,7 +101,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
     join();
   }, [pin, initialName, initialAvatar, initialStt]);
 
-  // 2. Real-time updates via SSE with fallback polling
+  // 2. Real-time updates via SSE with on-demand polling fallback (stops polling whenever SSE is healthy)
   useEffect(() => {
     if (!player) return;
 
@@ -117,6 +117,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
       }
     };
 
+    const stopPolling = () => {
+      if (fallbackTimer) {
+        clearInterval(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
+
     const startPolling = () => {
       if (fallbackTimer) return;
       fallbackTimer = setInterval(() => {
@@ -126,14 +133,16 @@ function PlaySessionContent({ pin }: { pin: string }) {
             if (d.success && d.room) syncRoom(d.room);
           })
           .catch(() => {});
-      }, 1800);
+      }, 2200);
     };
-
-    startPolling();
 
     try {
       es = new EventSource(`/api/games/rooms/${pin}/events`);
+      es.onopen = () => {
+        stopPolling();
+      };
       es.onmessage = (e) => {
+        stopPolling();
         try {
           const view = JSON.parse(e.data) as RoomView;
           syncRoom(view);
@@ -151,7 +160,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
 
     return () => {
       es?.close();
-      if (fallbackTimer) clearInterval(fallbackTimer);
+      stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin, player?.id]);
@@ -538,7 +547,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
             </div>
           )}
 
-          {/* Rank & Score Banner */}
+          {/* Rank & Score Banner (with Kahoot-style rank-gap motivation) */}
           <div className="p-4 rounded-2xl bg-black/40 border border-white/20 max-w-xs mx-auto space-y-1.5 backdrop-blur-md shadow-xl">
             <div className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center justify-center gap-1.5">
               <Trophy className="w-4 h-4 text-amber-300" />
@@ -547,6 +556,16 @@ function PlaySessionContent({ pin }: { pin: string }) {
             <div className="text-xs font-mono font-bold text-slate-200">
               Tổng điểm hiện tại: <span className="text-amber-300 text-base">{player.score}</span> điểm
             </div>
+            {myRank === 1 && allPlayers.length > 1 && (
+              <div className="text-[11px] font-bold text-emerald-300 pt-1">
+                👑 Đang dẫn đầu! Hơn #{2} ({allPlayers[1].name}) +{player.score - allPlayers[1].score}đ
+              </div>
+            )}
+            {myRank > 1 && allPlayers[myRank - 2] && (
+              <div className="text-[11px] font-bold text-sky-300 pt-1">
+                🔥 Còn {Math.max(1, allPlayers[myRank - 2].score - player.score)}đ để vượt #{myRank - 1} ({allPlayers[myRank - 2].name})!
+              </div>
+            )}
           </div>
         </div>
 

@@ -6,16 +6,11 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Swords,
-  Bomb,
   Sparkles,
   Play,
-  Trophy,
   Bell,
   Gauge,
-  Gamepad2,
   Clock,
-  Presentation,
-  Shield,
   Gift,
   Smartphone,
   Tv,
@@ -25,7 +20,6 @@ import {
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
 import { CYBER_GATES_PACKS } from "@/lib/cyber-gates-presets";
-import { ARCADE_GAMES, ARCADE_CATEGORIES } from "@/lib/arcade-catalog";
 import { inferQuestionTimeSec } from "@/lib/question-timer";
 
 const VALID_MODES: GameMode[] = [
@@ -33,8 +27,6 @@ const VALID_MODES: GameMode[] = [
   "race",
   "mystery_box",
   "arena",
-  "bomb",
-  "cyber_gates",
 ];
 
 function GamesContent() {
@@ -42,12 +34,6 @@ function GamesContent() {
   const searchParams = useSearchParams();
   const preselectedExamId = searchParams.get("examId");
   const modeParam = searchParams.get("mode") as GameMode | null;
-  const tabParam = searchParams.get("tab") as "multiplayer" | "arcade" | null;
-
-  const [activeTab, setActiveTab] = useState<"multiplayer" | "arcade">(
-    tabParam === "arcade" ? "arcade" : "multiplayer"
-  );
-  const [selectedArcadeCat, setSelectedArcadeCat] = useState<string>("Tất cả");
 
   const [exams, setExams] = useState<Exam[]>([]);
   const [classes, setClasses] = useState<ClassRoom[]>([]);
@@ -71,12 +57,7 @@ function GamesContent() {
 
   const handleSelectMode = (mode: GameMode) => {
     setSelectedMode(mode);
-    router.replace(`/teacher/games?mode=${mode}&tab=multiplayer`, { scroll: false });
-  };
-
-  const handleSwitchTab = (tab: "multiplayer" | "arcade") => {
-    setActiveTab(tab);
-    router.replace(`/teacher/games?tab=${tab}`, { scroll: false });
+    router.replace(`/teacher/games?mode=${mode}`, { scroll: false });
   };
 
   useEffect(() => {
@@ -175,45 +156,6 @@ function GamesContent() {
     setTimeout(() => setCopiedSolo(false), 2500);
   };
 
-  const handleCreateArcadeRoom = async (arcadeGameId: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/games/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          arcadeGameId,
-          arcadeQuestionCount: 12,
-          mode: "race",
-          controlMode: "mobile_pin",
-          pacingMode: "rush",
-          rushDurationSec: 240,
-          teamMode,
-          className: selectedClassName || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (data.success && data.room) {
-        try {
-          sessionStorage.setItem(`dethiso_host_room_${data.room.pin}`, JSON.stringify(data.room));
-        } catch {}
-        router.push(`/teacher/games/host/${data.room.pin}`);
-      } else {
-        setError(data.error || "Không thể tạo phòng PIN Arcade");
-      }
-    } catch {
-      setError("Lỗi kết nối máy chủ");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const filteredArcadeGames =
-    selectedArcadeCat === "Tất cả"
-      ? ARCADE_GAMES
-      : ARCADE_GAMES.filter((g) => g.category === selectedArcadeCat);
-
   const playableQuestions = (activeExamObj?.questions || []).filter((q) => q.type !== "essay");
 
   return (
@@ -227,52 +169,23 @@ function GamesContent() {
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Kho đề thi</span>
           </Link>
-          <h2 className="text-xl sm:text-2xl font-black text-foreground flex items-center gap-2">
-            <span>🎮 Trung Tâm Gamification Toán THPT V2</span>
+          <h1 className="text-xl sm:text-2xl font-black text-foreground flex items-center gap-2">
+            <span>🎮 Trung Tâm Game Phòng PIN Lớp Học</span>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              V1 NÂNG CẤP
+              V2 CHUẨN QUỐC TẾ
             </span>
-          </h2>
+          </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Đấu trường Điện thoại (Đồng bộ &amp; Đua Tốc Độ), Thẻ Plickers 50 mã, 4 Tổ trên Tivi, Giao bài Tự luyện 24/7 và Arcade Toán THPT.
+            4 sân khấu thi đấu đỉnh cao · Điện thoại PIN/QR (4 Tổ &amp; Rush Power-ups) · Quét thẻ Plickers 50 mã · 4 Tổ trên Tivi · Tự luyện 24/7.
           </p>
-        </div>
-
-        <div className="flex items-center p-1 bg-muted rounded-xl border border-border">
-          <button
-            type="button"
-            onClick={() => handleSwitchTab("multiplayer")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === "multiplayer"
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-500" />
-            <span>Đấu trường Đề thi</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSwitchTab("arcade")}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === "arcade"
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Gamepad2 className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Arcade Toán THPT (10-11-12)</span>
-          </button>
         </div>
       </div>
 
-      {activeTab === "multiplayer" ? (
-        <>
-          {error && (
-            <div className="p-3.5 rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-xs flex items-center justify-between">
-              <span>{error}</span>
-            </div>
-          )}
+      {error && (
+        <div className="p-3.5 rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-xs flex items-center justify-between">
+          <span>{error}</span>
+        </div>
+      )}
 
           {/* 1. Choose Classroom Control Scenario */}
           <div className="space-y-3">
@@ -365,7 +278,27 @@ function GamesContent() {
                 />
               </label>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div
+                onClick={() => handleSelectMode("race")}
+                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                  selectedMode === "race"
+                    ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 shadow-sm"
+                    : "border-border bg-card hover:border-blue-300"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Gauge className="w-6 h-6 text-blue-600" />
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-blue-600 text-white font-bold">
+                    TỐC ĐỘ F1
+                  </span>
+                </div>
+                <div className="font-bold text-sm text-foreground">🏎️ Đường Đua Đại Lộ F1</div>
+                <p className="text-xs text-muted-foreground">
+                  Đường đua 6 làn xe F1 trực tiếp trên Tivi. Chuỗi đúng liên tiếp kích hoạt lửa Nitro tăng tốc vượt mặt.
+                </p>
+              </div>
+
               <div
                 onClick={() => handleSelectMode("golden_bell")}
                 className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
@@ -397,32 +330,12 @@ function GamesContent() {
                 <div className="flex items-center justify-between">
                   <Gift className="w-6 h-6 text-purple-600" />
                   <span className="text-[10px] px-2 py-0.5 rounded bg-purple-600 text-white font-bold">
-                    MỚI · BAMBOOZLE
+                    BAMBOOZLE
                   </span>
                 </div>
                 <div className="font-bold text-sm text-foreground">🎁 Chiếc Hộp Bí Ẩn (Mystery Box)</div>
                 <p className="text-xs text-muted-foreground">
                   Làm đúng câu Toán được mở 1 trong 16 hộp trên điện thoại: +300đ, Nhân đôi, Cướp 25% điểm, Hoán đổi Top 1 hoặc Khiên!
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("race")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "race"
-                    ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-blue-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Gauge className="w-6 h-6 text-blue-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-blue-600 text-white font-bold">
-                    TỐC ĐỘ F1
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">🏎️ Đường Đua Đại Lộ F1</div>
-                <p className="text-xs text-muted-foreground">
-                  Đường đua 6 làn xe F1 trực tiếp trên Tivi. Chuỗi đúng liên tiếp kích hoạt lửa Nitro tăng tốc vượt mặt.
                 </p>
               </div>
 
@@ -434,40 +347,15 @@ function GamesContent() {
                     : "border-border bg-card hover:border-rose-300"
                 }`}
               >
-                <Swords className="w-6 h-6 text-rose-600" />
+                <div className="flex items-center justify-between">
+                  <Swords className="w-6 h-6 text-rose-600" />
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-rose-600 text-white font-bold">
+                    HIỆP LỰC CẢ LỚP
+                  </span>
+                </div>
                 <div className="font-bold text-sm text-foreground">⚔️ Đấu Trường Hiệp Lực Hạ Boss</div>
                 <p className="text-xs text-muted-foreground">
                   Cả lớp hợp lực công kích Rồng Hắc Long. Trả lời đúng trừ máu Boss theo tốc độ &amp; chuỗi Combo.
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("cyber_gates")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "cyber_gates"
-                    ? "border-cyan-500 bg-cyan-50/50 dark:bg-cyan-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-cyan-300"
-                }`}
-              >
-                <Shield className="w-6 h-6 text-cyan-600" />
-                <div className="font-bold text-sm text-foreground">🛡️ Giải Mã 5 Cánh Cổng Bí Ẩn</div>
-                <p className="text-xs text-muted-foreground">
-                  Hoạt động trên MỌI đề thi của giáo viên hoặc 3 bộ chuyên đề mô phỏng SVG + Kính Lúp Manh Mối.
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("bomb")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "bomb"
-                    ? "border-orange-500 bg-orange-50/50 dark:bg-orange-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-orange-300"
-                }`}
-              >
-                <Bomb className="w-6 h-6 text-orange-600" />
-                <div className="font-bold text-sm text-foreground">💣 Gỡ Bom Sinh Tử (3 Mạng)</div>
-                <p className="text-xs text-muted-foreground">
-                  Mỗi học sinh có 3 trái tim. Sai 1 câu mất 1 tim, kịch tính đến câu hỏi cuối cùng.
                 </p>
               </div>
             </div>
@@ -705,99 +593,6 @@ function GamesContent() {
               )}
             </button>
           </div>
-        </>
-      ) : (
-        /* TAB 2: THPT MATH ARCADE */
-        <div className="space-y-5">
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-blue-500/10 to-indigo-500/10 border border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-                <Presentation className="w-4 h-4" />
-                <span>5 Mini-Game Phản Xạ Toán THPT (Khối 10 · 11 · 12)</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Sinh đồ thị SVG &amp; công thức KaTeX động vô hạn. Hỗ trợ chế độ <strong>2 Đội Thi Đấu Trên Tivi</strong> hoặc học sinh tự đua Bảng Vàng trên điện thoại tại <code>/arcade</code>.
-              </p>
-            </div>
-            <Link
-              href="/arcade"
-              target="_blank"
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 text-center"
-            >
-              Mở Cổng Học Sinh (/arcade) ↗
-            </Link>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {ARCADE_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedArcadeCat(cat)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
-                  selectedArcadeCat === cat
-                    ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                    : "bg-card text-muted-foreground border-border hover:border-blue-300 hover:text-foreground"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredArcadeGames.map((game) => (
-              <div
-                key={game.id}
-                className="group rounded-2xl border border-border bg-card hover:border-blue-400 hover:shadow-md transition-all p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div
-                      className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${game.gradient} flex items-center justify-center text-2xl shadow-sm text-white`}
-                    >
-                      {game.emoji}
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-muted text-muted-foreground">
-                      {game.grade}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                      {game.category}
-                    </span>
-                    <h3 className="font-bold text-sm text-foreground mt-0.5">{game.title}</h3>
-                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                      {game.description}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleCreateArcadeRoom(game.id)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Smartphone className="w-3 h-3" />
-                    <span>Tạo Phòng PIN</span>
-                  </button>
-
-                  <Link
-                    href={`/teacher/games/arcade/${game.id}`}
-                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors"
-                  >
-                    <Play className="w-3 h-3 fill-white" />
-                    <span>Đấu 2 Đội TV</span>
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

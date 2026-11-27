@@ -16,8 +16,6 @@ export async function POST(req: Request) {
     const body = await req.json();
     const {
       examId,
-      arcadeGameId,
-      arcadeQuestionCount = 12,
       mode = "arena",
       controlMode = "mobile_pin",
       pacingMode = "synchronized",
@@ -27,12 +25,7 @@ export async function POST(req: Request) {
       questionTimers,
     } = body;
 
-    const resolvedExamId =
-      typeof arcadeGameId === "string" && arcadeGameId.trim()
-        ? `arcade:${arcadeGameId.trim()}`
-        : examId;
-
-    if (!resolvedExamId) {
+    if (!examId) {
       return NextResponse.json({ success: false, error: "Thiếu mã đề thi examId" }, { status: 400 });
     }
 
@@ -70,13 +63,11 @@ export async function POST(req: Request) {
       }
     }
 
-    const room = await createGameRoom(resolvedExamId, mode as GameMode, {
+    const room = await createGameRoom(examId, mode as GameMode, {
       controlMode: safeControl,
       pacingMode: safePacing,
       rushDurationSec: Number(rushDurationSec) || 300,
       teamMode: Boolean(teamMode),
-      arcadeGameId: typeof arcadeGameId === "string" ? arcadeGameId.trim() : undefined,
-      arcadeQuestionCount: Number(arcadeQuestionCount) || 12,
       className: typeof className === "string" ? className.trim() : undefined,
       initialRoster,
       questionTimers:
