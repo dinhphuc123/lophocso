@@ -7,8 +7,8 @@ import { DifficultQuestions } from "@/components/sites/dethiso/DifficultQuestion
 import { LiveMonitorSection } from "@/components/sites/dethiso/LiveMonitorSection";
 
 export const metadata: Metadata = {
-  title: "Bảng điều khiển Giáo viên | Đề Thi Số - dethiso.vn",
-  description: "Quản lý đề thi, chấm trắc nghiệm, giám sát trực tiếp và tạo đấu trường học tập trên dethiso.vn",
+  title: "Bảng điều khiển Giáo viên | Lớp Học Số",
+  description: "Quản lý đề thi, chấm trắc nghiệm, giám sát trực tiếp và tạo đấu trường học tập tương tác trên Lớp Học Số",
 };
 
 export default function TeacherDashboardPage() {

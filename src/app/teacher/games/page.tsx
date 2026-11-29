@@ -159,96 +159,103 @@ function GamesContent() {
   const playableQuestions = (activeExamObj?.questions || []).filter((q) => q.type !== "essay");
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-16">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-border">
-        <div>
+    <div className="max-w-5xl mx-auto space-y-7 pb-8">
+      <div className="p-5 sm:p-6 rounded-3xl bg-card border border-border/80 shadow-navy-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1.5">
           <Link
             href="/teacher/exams"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground mb-1"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-blue-600 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Kho đề thi</span>
           </Link>
-          <h1 className="text-xl sm:text-2xl font-black text-foreground flex items-center gap-2">
-            <span>🎮 Trung Tâm Game Phòng PIN Lớp Học</span>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground flex flex-wrap items-center gap-2.5">
+            <span>🎮 Trung Tâm Game Lớp Học</span>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800">
               V2 CHUẨN QUỐC TẾ
             </span>
           </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            4 sân khấu thi đấu đỉnh cao · Điện thoại PIN/QR (4 Tổ &amp; Rush Power-ups) · Quét thẻ Plickers 50 mã · 4 Tổ trên Tivi · Tự luyện 24/7.
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            4 sân khấu thi đấu đỉnh cao · Điện thoại PIN/QR · Quét thẻ Plickers 50 mã · 4 Tổ trên Tivi · Tự luyện 24/7.
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-xs flex items-center justify-between">
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950 dark:border-rose-900 dark:text-rose-300 text-xs font-semibold flex items-center justify-between">
           <span>{error}</span>
         </div>
       )}
 
           {/* 1. Choose Classroom Control Scenario */}
           <div className="space-y-3">
-            <label className="text-sm font-bold text-foreground block">
-              1. Chọn phương thức học sinh tham gia trên lớp:
+            <label className="text-sm font-extrabold text-foreground flex items-center gap-2">
+              <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold inline-flex items-center justify-center">1</span>
+              <span>Chọn phương thức học sinh tham gia trên lớp</span>
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div
                 onClick={() => setControlMode("mobile_pin")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-all space-y-1.5 ${
+                className={`p-4 sm:p-5 rounded-2xl border-2 cursor-pointer transition-all space-y-2 shadow-navy-sm ${
                   controlMode === "mobile_pin"
-                    ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 shadow-xs"
-                    : "border-border bg-card hover:border-blue-300"
+                    ? "border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-2 ring-blue-600/15"
+                    : "border-border/80 bg-card hover:border-blue-300"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <Smartphone className="w-5 h-5 text-blue-600" />
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white">
+                  <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                    <Smartphone className="w-5 h-5" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
                     PHỔ BIẾN NHẤT
                   </span>
                 </div>
                 <div className="font-bold text-sm text-foreground">Học sinh bấm Điện thoại (PIN / QR)</div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   Quét QR đăng nhập 1-chạm bằng STT + PIN lớp. Hỗ trợ Đua Tốc Độ cá nhân hoặc Đồng bộ từng câu.
                 </p>
               </div>
 
               <div
                 onClick={() => setControlMode("plickers_class")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-all space-y-1.5 ${
+                className={`p-4 sm:p-5 rounded-2xl border-2 cursor-pointer transition-all space-y-2 shadow-navy-sm ${
                   controlMode === "plickers_class"
-                    ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30 shadow-xs"
-                    : "border-border bg-card hover:border-indigo-300"
+                    ? "border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 ring-2 ring-indigo-600/15"
+                    : "border-border/80 bg-card hover:border-indigo-300"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <QrCode className="w-5 h-5 text-indigo-600" />
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-600 text-white">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                    <QrCode className="w-5 h-5" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-600 text-white">
                     KHÔNG CẦN ĐT HS
                   </span>
                 </div>
                 <div className="font-bold text-sm text-foreground">Quét Thẻ Plickers Cả Lớp (50 Mã)</div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   Nạp sẵn toàn bộ danh sách lớp vào phòng ngay lập tức. GV dùng điện thoại quét thẻ A•B•C•D.
                 </p>
               </div>
 
               <div
                 onClick={() => setControlMode("tv_teams")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-all space-y-1.5 ${
+                className={`p-4 sm:p-5 rounded-2xl border-2 cursor-pointer transition-all space-y-2 shadow-navy-sm ${
                   controlMode === "tv_teams"
-                    ? "border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/30 shadow-xs"
-                    : "border-border bg-card hover:border-emerald-300"
+                    ? "border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-600/15"
+                    : "border-border/80 bg-card hover:border-emerald-300"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <Tv className="w-5 h-5 text-emerald-600" />
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-600 text-white">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                    <Tv className="w-5 h-5" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
                     SIÊU TỐC 0 THIẾT BỊ
                   </span>
                 </div>
                 <div className="font-bold text-sm text-foreground">4 Tổ Thi Đấu Trực Tiếp Trên Tivi</div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   Tự tạo sẵn Tổ 1–4 trên màn hình Tivi. Đại diện tổ giơ tay trả lời và mở Hộp Bí Ẩn.
                 </p>
               </div>

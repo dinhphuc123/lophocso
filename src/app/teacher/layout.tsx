@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { TeacherSidebar } from "@/components/sites/dethiso/TeacherSidebar";
 import { TeacherHeader } from "@/components/sites/dethiso/TeacherHeader";
+import { TeacherMobileNav } from "@/components/sites/dethiso/TeacherMobileNav";
 
 const STORAGE_KEY = "lhs_sidebar_autohide";
 
@@ -43,7 +44,7 @@ export default function TeacherLayout({
   }
 
   return (
-    <div className="min-h-screen bg-muted/20 text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <TeacherSidebar 
         isOpen={sidebarOpen} 
         onClose={() => setSidebarOpen(false)} 
@@ -57,10 +58,12 @@ export default function TeacherLayout({
         }`}
       >
         <TeacherHeader onOpenSidebar={() => setSidebarOpen(true)} />
-        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-4 sm:p-6 md:p-8 pb-24 lg:pb-10 max-w-7xl w-full mx-auto space-y-6">
           {children}
         </main>
       </div>
+
+      <TeacherMobileNav onOpenMenu={() => setSidebarOpen(true)} />
     </div>
   );
 }

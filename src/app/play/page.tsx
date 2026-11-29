@@ -402,8 +402,8 @@ function PlayIndexForm() {
 
 export default function PlayIndexPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-950 via-slate-950 to-slate-950 text-white flex flex-col justify-center items-center p-4">
-      <Suspense fallback={<div className="text-white text-sm">Đang tải...</div>}>
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_rgba(59,130,246,0.22),_transparent_55%),linear-gradient(to_bottom,#0f172a,#020617)] text-white flex flex-col justify-center items-center p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <Suspense fallback={<div className="text-slate-300 text-sm font-medium">Đang tải phòng đấu trường...</div>}>
         <PlayIndexForm />
       </Suspense>
     </div>
