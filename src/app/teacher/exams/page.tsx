@@ -20,13 +20,10 @@ import {
   Share2,
   Edit3,
   Activity,
-  Presentation,
-  Loader2,
   FilterX
 } from "lucide-react";
 import { Exam, ClassRoom } from "@/lib/types";
 import { SqlFixModal } from "@/components/SqlFixModal";
-import { generateExamPptxBuffer } from "@/lib/pptx-export";
 
 interface ShareData {
   exam: Exam;
@@ -68,7 +65,6 @@ export default function ExamsListPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [exportingPptxId, setExportingPptxId] = useState<string | null>(null);
 
   // Assign modal state
   const [assigningExam, setAssigningExam] = useState<Exam | null>(null);
@@ -131,27 +127,6 @@ export default function ExamsListPage() {
     navigator.clipboard.writeText(url);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
-  };
-
-  const handleExportPptx = async (exam: Exam) => {
-    if (exportingPptxId) return;
-    setExportingPptxId(exam.id);
-    try {
-      const bytes = await generateExamPptxBuffer(exam);
-      const blob = new Blob([bytes as unknown as BlobPart], {
-        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${exam.title.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, "_")}.pptx`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      alert("Không thể xuất file PowerPoint");
-    } finally {
-      setExportingPptxId(null);
-    }
   };
 
   const handleDelete = async (id: string, title: string) => {
@@ -270,7 +245,7 @@ export default function ExamsListPage() {
             )}
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Quản lý đề thi, giao bài cho lớp, lấy link nộp bài, tải slide PPTX và giám sát điểm số trực tiếp
+            Quản lý đề thi, giao bài cho lớp, lấy link nộp bài và giám sát điểm số trực tiếp
           </p>
         </div>
 
@@ -421,22 +396,6 @@ export default function ExamsListPage() {
                   >
                     <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                     <span>{copiedId === exam.id ? "Đã chép!" : "Link bài"}</span>
-                  </button>
-
-                  {/* 1-Click PPTX Export Button */}
-                  <button
-                    type="button"
-                    onClick={() => handleExportPptx(exam)}
-                    disabled={exportingPptxId === exam.id}
-                    className="px-2.5 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold flex items-center gap-1 transition-colors text-foreground cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    title="Tải đề thi dạng PowerPoint (.pptx) trình chiếu trên Tivi"
-                  >
-                    {exportingPptxId === exam.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                    ) : (
-                      <Presentation className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
-                    )}
-                    <span>{exportingPptxId === exam.id ? "Đang xuất..." : "Xuất PPTX"}</span>
                   </button>
 
                   <Link

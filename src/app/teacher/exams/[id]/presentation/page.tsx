@@ -17,12 +17,10 @@ import {
   RotateCcw,
   Sparkles,
   HelpCircle,
-  Download,
   BarChart2
 } from "lucide-react";
 import { Exam } from "@/lib/types";
 import { MathText } from "@/components/MathText";
-import { generateExamPptxBuffer } from "@/lib/pptx-export";
 
 export default function ExamPresentationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: examId } = use(params);
@@ -35,7 +33,6 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
   const [showAnswer, setShowAnswer] = useState(false);
   const [showExplanation, setShowExplanation] = useState(false);
   const [showStats, setShowStats] = useState(false);
-  const [exportingPptx, setExportingPptx] = useState(false);
   const [submissions, setSubmissions] = useState<Array<{ answers?: Record<string, unknown> }>>([]);
   const [fontSize, setFontSize] = useState<"normal" | "large" | "xlarge">("large");
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -112,27 +109,6 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [goToPrev, goToNext]);
-
-  const handleExportPptx = async () => {
-    if (!exam || exportingPptx) return;
-    setExportingPptx(true);
-    try {
-      const bytes = await generateExamPptxBuffer(exam);
-      const blob = new Blob([bytes as unknown as BlobPart], {
-        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${exam.title.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, "_")}.pptx`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      alert("Không thể xuất file PowerPoint");
-    } finally {
-      setExportingPptx(false);
-    }
-  };
 
   const toggleClassStats = async () => {
     const next = !showStats;
@@ -276,16 +252,6 @@ export default function ExamPresentationPage({ params }: { params: Promise<{ id:
               A++ (30pt)
             </button>
           </div>
-
-          <button
-            onClick={handleExportPptx}
-            disabled={exportingPptx}
-            className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            title="Tải đề thi dạng PowerPoint (.pptx) về máy"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{exportingPptx ? "Đang xuất..." : "Xuất PPTX"}</span>
-          </button>
 
           <button
             onClick={toggleFullscreen}
