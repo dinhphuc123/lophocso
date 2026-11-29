@@ -27,10 +27,12 @@ import { GAME_AVATARS, getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
 import { launchConfetti, playSfx } from "@/lib/effects";
+import { useStudentFontSize } from "@/lib/student-typography";
 
 function SoloGameContent({ examId }: { examId: string }) {
   const searchParams = useSearchParams();
   const modeParam = searchParams.get("mode") || "race";
+  const { classes: fontCls, cycleFont } = useStudentFontSize();
 
   const [exam, setExam] = useState<PublicExam | null>(null);
   const [rosterClasses, setRosterClasses] = useState<PublicClassRoster[]>([]);
@@ -593,15 +595,26 @@ function SoloGameContent({ examId }: { examId: string }) {
             ? `🔥 Phục thù câu sai ${qIndex + 1} / ${activeQuestions.length}`
             : `Thử thách ${qIndex + 1} / ${exam.questions.length}`}
         </span>
-        <span className="flex items-center gap-1.5 font-mono text-emerald-300">
-          <Clock className="w-3.5 h-3.5" />
-          {elapsedSec}s
-        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={cycleFont}
+            className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:text-white text-[11px] font-extrabold cursor-pointer"
+            title="Đổi cỡ chữ hiển thị (A / A+ / A++)"
+            aria-label="Đổi cỡ chữ"
+          >
+            {fontCls.label}
+          </button>
+          <span className="flex items-center gap-1.5 font-mono text-emerald-300">
+            <Clock className="w-3.5 h-3.5" />
+            {elapsedSec}s
+          </span>
+        </div>
       </div>
 
       <div className="max-w-xl mx-auto w-full my-auto py-6 space-y-4">
-        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
-          <div className="text-base font-bold leading-relaxed">
+        <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 overflow-x-auto">
+          <div className={`font-semibold text-white break-words ${fontCls.question}`}>
             <MathText content={currentQ.text} />
           </div>
           <QuestionFigures
@@ -626,7 +639,7 @@ function SoloGameContent({ examId }: { examId: string }) {
                 : `💡 Chưa chính xác — Đáp án đúng: ${JSON.stringify(redemptionResult.correctAnswer)}`}
             </div>
             {redemptionResult.explanation && (
-              <div className="p-3 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-slate-200 leading-relaxed">
+              <div className={`p-3.5 rounded-xl bg-slate-950/80 border border-white/15 text-slate-100 overflow-x-auto ${fontCls.explanation}`}>
                 <strong>Hướng dẫn giải:</strong> <MathText content={redemptionResult.explanation} />
               </div>
             )}
@@ -653,7 +666,7 @@ function SoloGameContent({ examId }: { examId: string }) {
                 <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white font-black flex items-center justify-center shrink-0">
                   {opt.id}
                 </span>
-                <span className="text-sm font-semibold">
+                <span className={`font-semibold text-white flex-1 min-w-0 break-words overflow-x-auto ${fontCls.option}`}>
                   <MathText content={opt.text} />
                 </span>
               </button>
@@ -664,16 +677,16 @@ function SoloGameContent({ examId }: { examId: string }) {
         {currentQ.type === "true_false" && (
           <div className="p-4 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
             {currentQ.subQuestions.map((s) => (
-              <div key={s.id} className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
-                <span className="flex-1">
-                  <strong>{s.id})</strong> <MathText content={s.text} />
+              <div key={s.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <span className={`flex-1 min-w-0 break-words text-slate-100 overflow-x-auto ${fontCls.subQuestion}`}>
+                  <strong className="text-amber-400">{s.id})</strong> <MathText content={s.text} />
                 </span>
-                <div className="flex gap-1.5 shrink-0">
+                <div className="flex gap-2 shrink-0 justify-end">
                   <button
                     type="button"
                     onClick={() => setTfInput({ ...tfInput, [s.id]: true })}
-                    className={`px-3 py-1 rounded-lg font-bold cursor-pointer ${
-                      tfInput[s.id] === true ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-400"
+                    className={`px-4 py-1.5 rounded-lg text-sm font-bold cursor-pointer ${
+                      tfInput[s.id] === true ? "bg-emerald-600 text-white" : "bg-slate-800 text-slate-300"
                     }`}
                   >
                     Đúng
@@ -681,8 +694,8 @@ function SoloGameContent({ examId }: { examId: string }) {
                   <button
                     type="button"
                     onClick={() => setTfInput({ ...tfInput, [s.id]: false })}
-                    className={`px-3 py-1 rounded-lg font-bold cursor-pointer ${
-                      tfInput[s.id] === false ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-400"
+                    className={`px-4 py-1.5 rounded-lg text-sm font-bold cursor-pointer ${
+                      tfInput[s.id] === false ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-300"
                     }`}
                   >
                     Sai

@@ -23,6 +23,7 @@ import { playSfx, launchConfetti, triggerHaptic, setSoundMuted } from "@/lib/eff
 import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
+import { useStudentFontSize, shouldStackChoices } from "@/lib/student-typography";
 
 const CHOICE_THEMES: Record<string, { bg: string }> = {
   A: { bg: "bg-red-600 active:bg-red-700 shadow-red-600/30" },
@@ -33,6 +34,7 @@ const CHOICE_THEMES: Record<string, { bg: string }> = {
 
 function PlaySessionContent({ pin }: { pin: string }) {
   const searchParams = useSearchParams();
+  const { classes: fontCls, cycleFont } = useStudentFontSize();
   const initialName = searchParams.get("name") || "";
   const initialAvatar = searchParams.get("avatar") || "fox";
   const initialStt = searchParams.get("stt") ? Number(searchParams.get("stt")) : undefined;
@@ -777,6 +779,15 @@ function PlaySessionContent({ pin }: { pin: string }) {
             )}
             <button
               type="button"
+              onClick={cycleFont}
+              className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:text-white text-[11px] font-extrabold cursor-pointer"
+              title="Đổi cỡ chữ hiển thị (A / A+ / A++)"
+              aria-label="Đổi cỡ chữ"
+            >
+              {fontCls.label}
+            </button>
+            <button
+              type="button"
               onClick={toggleSound}
               className="p-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 hover:text-white"
               title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
@@ -883,8 +894,8 @@ function PlaySessionContent({ pin }: { pin: string }) {
         <div className="my-auto w-full max-w-md mx-auto space-y-3">
           {/* Question text display */}
           {currentQ && (
-            <div className="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-sm text-white leading-relaxed space-y-2">
-              <MathText content={currentQ.text} className="block" />
+            <div className={`p-4 rounded-2xl bg-slate-900/95 border border-slate-700/90 text-white font-medium space-y-2.5 shadow-lg overflow-x-auto ${fontCls.question}`}>
+              <MathText content={currentQ.text} className="block break-words" />
               {(currentQ.imageUrl || (currentQ.imageUrls && currentQ.imageUrls.length > 0)) && (
                 <QuestionFigures
                   imageUrl={currentQ.imageUrl}
@@ -923,31 +934,54 @@ function PlaySessionContent({ pin }: { pin: string }) {
             );
           })()}
 
-          {/* MULTIPLE CHOICE */}
-          {(!currentQ || currentQ.type === "multiple_choice") && (
-            <div className="grid grid-cols-2 gap-3.5">
-              {(["A", "B", "C", "D"] as const).map((ch) => {
-                const theme = CHOICE_THEMES[ch];
-                const optText = currentQ?.options?.find((o) => o.id === ch)?.text;
+          {/* MULTIPLE CHOICE — Smart Auto-Layout (1-col for formulas/long text, 2-col for short answers) */}
+          {(!currentQ || currentQ.type === "multiple_choice") && (() => {
+            const stacked = shouldStackChoices(currentQ?.options);
+            return (
+              <div className={stacked ? "grid grid-cols-1 gap-2.5" : "grid grid-cols-2 gap-3"}>
+                {(["A", "B", "C", "D"] as const).map((ch) => {
+                  const theme = CHOICE_THEMES[ch];
+                  const optText = currentQ?.options?.find((o) => o.id === ch)?.text;
 
-                return (
-                  <button
-                    key={ch}
-                    type="button"
-                    onClick={() => handleAnswer(ch)}
-                    className={`${theme.bg} rounded-3xl text-white font-bold min-h-[5rem] flex flex-col items-center justify-center gap-1 px-3 py-2.5 shadow-lg active:scale-95 transition-transform cursor-pointer`}
-                  >
-                    <span className="text-3xl font-black">{ch}</span>
-                    {optText && (
-                      <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 opacity-95">
-                        <MathText content={optText} />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                  if (stacked) {
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => handleAnswer(ch)}
+                        className={`${theme.bg} rounded-2xl text-white font-semibold min-h-[3.75rem] flex items-center gap-3 px-3.5 py-3 text-left shadow-lg active:scale-[0.98] transition-transform cursor-pointer`}
+                      >
+                        <span className="w-9 h-9 rounded-xl bg-black/20 border border-white/20 flex items-center justify-center text-lg font-black shrink-0">
+                          {ch}
+                        </span>
+                        {optText && (
+                          <span className={`flex-1 min-w-0 break-words overflow-x-auto ${fontCls.option}`}>
+                            <MathText content={optText} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={ch}
+                      type="button"
+                      onClick={() => handleAnswer(ch)}
+                      className={`${theme.bg} rounded-3xl text-white font-bold min-h-[5.5rem] flex flex-col items-center justify-center gap-1.5 px-3 py-3 shadow-lg active:scale-95 transition-transform cursor-pointer`}
+                    >
+                      <span className="text-2xl font-black leading-none">{ch}</span>
+                      {optText && (
+                        <span className={`font-semibold text-center break-words opacity-95 ${fontCls.compactOption}`}>
+                          <MathText content={optText} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* TRUE / FALSE */}
           {currentQ?.type === "true_false" && (
@@ -959,11 +993,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
                 {(currentQ.subQuestions ?? []).map((stmt) => {
                   const val = tfAnswers[stmt.id];
                   return (
-                    <div key={stmt.id} className="flex flex-col gap-1.5 p-2.5 rounded-2xl bg-slate-950 border border-slate-800">
+                    <div key={stmt.id} className="flex flex-col gap-2 p-3 rounded-2xl bg-slate-950 border border-slate-800">
                       <div className="flex items-start gap-2">
-                        <span className="font-bold text-xs text-amber-400 uppercase shrink-0 mt-0.5">Ý {stmt.id})</span>
+                        <span className="font-extrabold text-sm text-amber-400 uppercase shrink-0 mt-0.5">Ý {stmt.id})</span>
                         {stmt.text && (
-                          <span className="text-xs text-slate-200 leading-snug flex-1">
+                          <span className={`text-slate-100 flex-1 min-w-0 break-words overflow-x-auto ${fontCls.subQuestion}`}>
                             <MathText content={stmt.text} />
                           </span>
                         )}
@@ -972,8 +1006,8 @@ function PlaySessionContent({ pin }: { pin: string }) {
                         <button
                           type="button"
                           onClick={() => setTfAnswers({ ...tfAnswers, [stmt.id]: true })}
-                          className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            val === true ? "bg-emerald-500 text-white" : "bg-slate-800 text-slate-400"
+                          className={`px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+                            val === true ? "bg-emerald-500 text-white" : "bg-slate-800 text-slate-300"
                           }`}
                         >
                           Đúng
@@ -981,8 +1015,8 @@ function PlaySessionContent({ pin }: { pin: string }) {
                         <button
                           type="button"
                           onClick={() => setTfAnswers({ ...tfAnswers, [stmt.id]: false })}
-                          className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                            val === false ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-400"
+                          className={`px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+                            val === false ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-300"
                           }`}
                         >
                           Sai

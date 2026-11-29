@@ -14,10 +14,12 @@ import {
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
 import { playSfx, launchConfetti } from "@/lib/effects";
+import { useStudentFontSize } from "@/lib/student-typography";
 
 export default function StudentExamPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const examId = resolvedParams.id;
+  const { classes: fontCls, cycleFont } = useStudentFontSize();
 
   const [exam, setExam] = useState<Exam | null>(null);
   const [loading, setLoading] = useState(true);
@@ -729,6 +731,16 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
             <span>{isOnline ? "Trực tuyến" : "Ngoại tuyến"}</span>
           </span>
 
+          <button
+            type="button"
+            onClick={cycleFont}
+            className="px-2.5 py-1.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-extrabold border border-border cursor-pointer shrink-0"
+            title="Đổi cỡ chữ hiển thị (A / A+ / A++)"
+            aria-label="Đổi cỡ chữ"
+          >
+            {fontCls.label}
+          </button>
+
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-mono text-sm font-bold border border-blue-200 dark:border-blue-900">
             <Clock className="w-4 h-4" />
             <span>{formatTime(timeLeft)}</span>
@@ -824,7 +836,7 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                 </span>
               </div>
 
-              <div className="text-sm font-medium text-foreground whitespace-pre-wrap leading-relaxed">
+              <div className={`font-medium text-foreground whitespace-pre-wrap break-words overflow-x-auto ${fontCls.question}`}>
                 <MathText content={q.text} />
               </div>
 
@@ -845,18 +857,18 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                         key={opt.id}
                         type="button"
                         onClick={() => handleSelectMC(q.id, opt.id)}
-                        className={`p-3 rounded-xl border text-xs sm:text-sm text-left flex items-start gap-3 transition-colors cursor-pointer ${
+                        className={`p-3.5 rounded-xl border text-left flex items-start gap-3 transition-colors cursor-pointer ${fontCls.option} ${
                           isSelected
                             ? "bg-blue-50 border-blue-500 text-blue-900 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-100 font-medium"
                             : "border-border bg-background hover:bg-muted text-foreground"
                         }`}
                       >
-                        <span className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 ${
                           isSelected ? "bg-blue-600 text-white" : "bg-muted text-muted-foreground"
                         }`}>
                           {opt.id}
                         </span>
-                        <span className="pt-0.5">
+                        <span className="flex-1 min-w-0 break-words overflow-x-auto">
                           <MathText content={opt.text} />
                         </span>
                       </button>
@@ -867,17 +879,17 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
 
               {/* True/False BGD 2025 options */}
               {q.type === "true_false" && (
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2.5 pt-1">
                   {q.subQuestions.map((sub) => {
                     const currentVal = (answers[q.id] as Record<string, boolean> | undefined)?.[sub.id];
                     return (
-                      <div key={sub.id} className="p-3 rounded-xl border border-border bg-background flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm">
-                        <span><strong>{sub.id})</strong> <MathText content={sub.text} /></span>
-                        <div className="flex items-center gap-2 shrink-0">
+                      <div key={sub.id} className={`p-3.5 rounded-xl border border-border bg-background flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${fontCls.subQuestion}`}>
+                        <span className="flex-1 min-w-0 break-words overflow-x-auto"><strong>{sub.id})</strong> <MathText content={sub.text} /></span>
+                        <div className="flex items-center gap-2 shrink-0 justify-end">
                           <button
                             type="button"
                             onClick={() => handleSelectTF(q.id, sub.id, true)}
-                            className={`px-3 py-1.5 rounded-lg font-bold text-xs cursor-pointer transition-colors ${
+                            className={`px-3.5 py-2 rounded-lg font-bold text-xs sm:text-sm cursor-pointer transition-colors ${
                               currentVal === true
                                 ? "bg-emerald-600 text-white"
                                 : "bg-muted hover:bg-muted/80 text-muted-foreground"
@@ -888,7 +900,7 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                           <button
                             type="button"
                             onClick={() => handleSelectTF(q.id, sub.id, false)}
-                            className={`px-3 py-1.5 rounded-lg font-bold text-xs cursor-pointer transition-colors ${
+                            className={`px-3.5 py-2 rounded-lg font-bold text-xs sm:text-sm cursor-pointer transition-colors ${
                               currentVal === false
                                 ? "bg-rose-600 text-white"
                                 : "bg-muted hover:bg-muted/80 text-muted-foreground"
