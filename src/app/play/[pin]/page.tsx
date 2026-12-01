@@ -25,6 +25,15 @@ import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
 import { useStudentFontSize, shouldStackChoices } from "@/lib/student-typography";
 import { getGameCatalogItem, POWERUP_INFO } from "@/lib/game-catalog";
+import {
+  addStudentXp,
+  CHEER_EMOJIS,
+  CheerEmojiId,
+  FARM_CROP_TIERS,
+  FARM_WEATHER_INFO,
+  loadStudentXp,
+  SCARECROW_COST,
+} from "@/lib/game-levels";
 
 const CHOICE_THEMES: Record<string, { bg: string }> = {
   A: { bg: "bg-red-600 active:bg-red-700 shadow-red-600/30" },
@@ -92,12 +101,16 @@ function PlaySessionContent({ pin }: { pin: string }) {
             studentStt: initialStt,
             playerName: initialName || (savedId ? "Học sinh" : `Học sinh ${Math.floor(10 + Math.random() * 90)}`),
             avatar: initialAvatar,
+            baseXp: loadStudentXp(),
           }),
         });
         const data = await res.json();
         if (data.success && data.player && data.room) {
           setPlayer(data.player);
-          setRoom(data.room);
+          if (Number(data.earnedScore) > 0) {
+          addStudentXp(Number(data.earnedScore));
+        }
+        setRoom(data.room);
           const sec = typeof data.playerSecret === "string" ? data.playerSecret : savedSecret;
           if (sec) setPlayerSecret(sec);
           try {
@@ -279,6 +292,9 @@ function PlaySessionContent({ pin }: { pin: string }) {
           triggerHaptic(data.isCorrect ? "correct" : "wrong");
           playSfx(data.isCorrect ? "correct" : "wrong");
         }
+        if (Number(data.earnedScore) > 0) {
+          addStudentXp(Number(data.earnedScore));
+        }
         setRoom(data.room);
         const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
         if (me) setPlayer(me);
@@ -320,12 +336,89 @@ function PlaySessionContent({ pin }: { pin: string }) {
       if (data.success && data.room) {
         playSfx("victory");
         setBoxToast(data.banner || "Đã mở Hộp Bí Ẩn!");
+        if (Number(data.earnedScore) > 0) {
+          addStudentXp(Number(data.earnedScore));
+        }
         setRoom(data.room);
         const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
         if (me) setPlayer(me);
         setTimeout(() => setBoxToast(null), 3500);
       } else if (data.error) {
         alert(data.error);
+      }
+    } catch {}
+  };
+
+  const handleHarvestFarmCrop = async () => {
+    if (!player || !room) return;
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "harvest_crop",
+          playerId: player.id,
+          playerSecret: playerSecret || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        playSfx("victory");
+        if (Number(data.earnedScore) > 0) addStudentXp(Number(data.earnedScore));
+        setBoxToast(data.banner || `Đã thu hoạch +${data.earnedScore}đ!`);
+        setRoom(data.room);
+        const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
+        if (me) setPlayer(me);
+        setTimeout(() => setBoxToast(null), 3500);
+      } else if (data.error) {
+        alert(data.error);
+      }
+    } catch {}
+  };
+
+  const handleBuyScarecrow = async () => {
+    if (!player || !room) return;
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "buy_scarecrow",
+          playerId: player.id,
+          playerSecret: playerSecret || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        playSfx("correct");
+        setBoxToast(data.banner || "Đã dựng Bù Nhìn Bảo Vệ!");
+        setRoom(data.room);
+        const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
+        if (me) setPlayer(me);
+        setTimeout(() => setBoxToast(null), 3500);
+      } else if (data.error) {
+        alert(data.error);
+      }
+    } catch {}
+  };
+
+  const handleSendCheer = async (emojiId: CheerEmojiId) => {
+    if (!player || !room) return;
+    triggerHaptic("tap");
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "cheer",
+          playerId: player.id,
+          playerSecret: playerSecret || undefined,
+          emojiId,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        setRoom(data.room);
       }
     } catch {}
   };
@@ -447,6 +540,29 @@ function PlaySessionContent({ pin }: { pin: string }) {
             </div>
           )}
 
+          {/* Student Level Badge & Quick Cheer Reaction Bar */}
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-emerald-500/40 space-y-2.5 max-w-sm mx-auto">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-black text-emerald-300">
+                {player.levelIcon || "🌱"} Cấp {player.level ?? 1} · {player.levelTitle || "Tân Binh"}
+              </span>
+              <span className="text-[11px] text-slate-400">Thả cảm xúc lên Tivi:</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {CHEER_EMOJIS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => handleSendCheer(c.id)}
+                  className="py-2 rounded-xl bg-slate-950 hover:bg-indigo-950 border border-slate-800 hover:border-amber-400 text-center transition active:scale-95 cursor-pointer"
+                >
+                  <div className="text-lg leading-none">{c.emoji}</div>
+                  <div className="text-[10px] font-bold text-slate-300 mt-1">{c.label}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Student Lobby How-To-Play Card */}
           {(() => {
             const info = getGameCatalogItem(room.mode);
@@ -552,6 +668,43 @@ function PlaySessionContent({ pin }: { pin: string }) {
               </div>
             )}
           </div>
+
+          {/* Farm Harvest & Scarecrow Panel on Reveal */}
+          {room.mode === "farm" && (() => {
+            const stage = Math.min(4, Math.max(0, player.cropStage ?? 0)) as 0 | 1 | 2 | 3 | 4;
+            const crop = FARM_CROP_TIERS[stage];
+            const weather = FARM_WEATHER_INFO[room.farmWeather || "sunny"];
+            const yieldPts = crop.harvestValue * (room.farmWeather === "golden_rain" ? 2 : 1);
+            return (
+              <div className="p-4 rounded-2xl bg-emerald-950/90 border-2 border-emerald-400/70 max-w-sm mx-auto space-y-2.5 text-left">
+                <div className="flex items-center justify-between text-xs font-black text-emerald-200">
+                  <span>🌾 Ruộng của em: {crop.icon} {crop.name}</span>
+                  <span>{player.hasScarecrow ? "🎎 Có Bù Nhìn" : ""}</span>
+                </div>
+                <div className="text-[11px] text-amber-200 font-semibold">
+                  {weather.icon} {weather.name} · {crop.nextHint}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={stage === 0}
+                    onClick={handleHarvestFarmCrop}
+                    className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
+                  >
+                    Thu hoạch +{yieldPts}đ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(player.hasScarecrow) || player.score < SCARECROW_COST}
+                    onClick={handleBuyScarecrow}
+                    className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-400/50 disabled:opacity-40 text-emerald-200 font-bold text-xs cursor-pointer"
+                  >
+                    {player.hasScarecrow ? "🎎 Đã bảo vệ" : `🎎 Bù Nhìn (${SCARECROW_COST}đ)`}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Mystery Box Picker on Student Phone if earned */}
           {room.mode === "mystery_box" && (player.pendingBoxOpens ?? 0) > 0 && room.mysteryBoxes && (
@@ -766,6 +919,9 @@ function PlaySessionContent({ pin }: { pin: string }) {
       });
       const data = await res.json();
       if (data.success && data.room) {
+        if (Number(data.earnedScore) > 0) {
+          addStudentXp(Number(data.earnedScore));
+        }
         setRoom(data.room);
         const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
         if (me) setPlayer(me);
@@ -812,11 +968,24 @@ function PlaySessionContent({ pin }: { pin: string }) {
       {/* Top Status Bar */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-bold pb-2 border-b border-slate-800">
-          <span className="text-amber-400">
-            Câu {isRushMode ? (player.rushQuestionIndex ?? 0) + 1 : room.currentQuestionIndex + 1} / {room.totalQuestions}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-amber-400">
+              Câu {isRushMode ? (player.rushQuestionIndex ?? 0) + 1 : room.currentQuestionIndex + 1} / {room.totalQuestions}
+            </span>
+            {room.stageLevel && (
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${room.stageLevel.badgeCls}`}>
+                {room.stageLevel.icon} {room.stageLevel.shortLabel}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             {/* Mode-specific HUD */}
+            {room.mode === "farm" && (
+              <span className="text-emerald-300 font-bold text-xs flex items-center gap-1">
+                <span>{FARM_CROP_TIERS[Math.min(4, Math.max(0, player.cropStage ?? 0)) as 0 | 1 | 2 | 3 | 4].icon}</span>
+                {player.hasScarecrow && <span>🎎</span>}
+              </span>
+            )}
             {room.mode === "bomb" && (
               <span className="flex items-center text-rose-400">
                 {Array.from({ length: player.lives ?? 3 }).map((_, i) => (
@@ -856,7 +1025,10 @@ function PlaySessionContent({ pin }: { pin: string }) {
             >
               {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-amber-400" />}
             </button>
-            <span className="text-slate-300">{player.name}</span>
+            <span className="text-slate-300 flex items-center gap-1">
+              <span className="text-[10px] text-emerald-300 font-black">Lv.{player.level ?? 1}</span>
+              <span>{player.name}</span>
+            </span>
             <span className="font-mono text-amber-300 bg-slate-900 px-2 py-0.5 rounded-md border border-slate-800">
               {player.score} đ
             </span>
@@ -885,6 +1057,52 @@ function PlaySessionContent({ pin }: { pin: string }) {
             ⏸️ Giáo viên đang tạm dừng đồng hồ để giải thích — chờ mở lại nhé!
           </div>
         )}
+
+        {/* Psychological Boost Pills: Comeback Star x1.5 & Fever Streak 3+ */}
+        {player.comebackReady && (
+          <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-indigo-950 to-purple-950 border border-amber-400/70 text-amber-200 text-xs font-bold flex items-center justify-between">
+            <span>🛟 Ngôi Sao Khích Lệ đang bật: Đúng câu này được ×1.5 điểm!</span>
+            <span>⭐ ×1.5</span>
+          </div>
+        )}
+        {player.feverActive && !player.comebackReady && (
+          <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-orange-950 to-rose-950 border border-orange-400/70 text-orange-200 text-xs font-bold flex items-center justify-between">
+            <span>🔥 Hào Quang Chuỗi Lửa ×{player.streak}: Cộng nóng +40đ mỗi câu đúng!</span>
+            <span>🔥 FEVER</span>
+          </div>
+        )}
+
+        {/* Farm quick harvest bar during Gameplay (especially useful in Rush or Golden Rain!) */}
+        {room.mode === "farm" && (player.cropStage ?? 0) > 0 && (() => {
+          const stage = Math.min(4, Math.max(0, player.cropStage ?? 0)) as 0 | 1 | 2 | 3 | 4;
+          const crop = FARM_CROP_TIERS[stage];
+          const yieldPts = crop.harvestValue * (room.farmWeather === "golden_rain" ? 2 : 1);
+          return (
+            <div className="p-2.5 rounded-2xl bg-emerald-950/85 border border-emerald-500/50 flex items-center justify-between gap-2 text-xs">
+              <div className="truncate font-bold text-emerald-200">
+                {crop.icon} {crop.name} {room.farmWeather === "golden_rain" ? "· 🌧️ Mưa Vàng ×2!" : ""}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!player.hasScarecrow && player.score >= SCARECROW_COST && (
+                  <button
+                    type="button"
+                    onClick={handleBuyScarecrow}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 cursor-pointer"
+                  >
+                    🎎 Bù Nhìn
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleHarvestFarmCrop}
+                  className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] cursor-pointer"
+                >
+                  Thu hoạch +{yieldPts}đ
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* In Rush mode, let student open Mystery Box right away when earned */}
         {isRushMode && room.mode === "mystery_box" && (player.pendingBoxOpens ?? 0) > 0 && room.mysteryBoxes && (

@@ -8,9 +8,13 @@ import {
   TeamId,
   updateRoomControl,
   activateRushPowerUpInRoom,
+  buyFarmScarecrowInRoom,
+  harvestFarmCropInRoom,
+  sendCheerInRoom,
   verifyPlayerSecretInRoom,
   viewRoom,
 } from "@/lib/game-store";
+import type { CheerEmojiId } from "@/lib/game-levels";
 import { isTeacher, teacherOnly } from "@/lib/auth";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { loadMergedClasses } from "@/app/api/classes/route";
@@ -49,7 +53,7 @@ export async function POST(
       if (!rateLimit(`join:${pin}:${ip}`, 80, 60_000)) {
         return NextResponse.json({ success: false, error: "Tốc độ vào phòng quá nhanh, thử lại sau 1 phút" }, { status: 429 });
       }
-      const { playerName, avatar, playerId, playerSecret, studentStt, studentPin, className, teamId } = body;
+      const { playerName, avatar, playerId, playerSecret, studentStt, studentPin, className, teamId, baseXp } = body;
 
       let resolvedName = typeof playerName === "string" ? playerName.trim().slice(0, 60) : "";
       let resolvedStt = typeof studentStt === "number" ? studentStt : undefined;
@@ -95,7 +99,8 @@ export async function POST(
         typeof playerId === "string" ? playerId : undefined,
         resolvedStt,
         safeTeamId,
-        typeof playerSecret === "string" ? playerSecret : undefined
+        typeof playerSecret === "string" ? playerSecret : undefined,
+        typeof baseXp === "number" ? baseXp : undefined
       );
       const roomView = viewRoom(res.room);
       const publicMe = roomView.players.find((p) => p.id === res.player.id) || res.player;
@@ -173,6 +178,72 @@ export async function POST(
         success: true,
         kind: res.kind,
         banner: res.banner,
+        room: viewRoom(res.room),
+      });
+    }
+
+    if (action === "harvest_crop") {
+      const { playerId, playerSecret } = body;
+      if (typeof playerId !== "string" || !playerId) {
+        return NextResponse.json({ success: false, error: "Thiếu playerId" }, { status: 400 });
+      }
+      const teacherBypass = await isTeacher(req);
+      if (!teacherBypass && !(await verifyPlayerSecretInRoom(pin, playerId, playerSecret))) {
+        return NextResponse.json(
+          { success: false, error: "Phiên người chơi không hợp lệ hoặc đã hết hạn" },
+          { status: 403 }
+        );
+      }
+      const res = await harvestFarmCropInRoom(pin, playerId);
+      return NextResponse.json({
+        success: true,
+        harvestedStage: res.harvestedStage,
+        earnedScore: res.earnedScore,
+        banner: res.banner,
+        room: viewRoom(res.room),
+      });
+    }
+
+    if (action === "buy_scarecrow") {
+      const { playerId, playerSecret } = body;
+      if (typeof playerId !== "string" || !playerId) {
+        return NextResponse.json({ success: false, error: "Thiếu playerId" }, { status: 400 });
+      }
+      const teacherBypass = await isTeacher(req);
+      if (!teacherBypass && !(await verifyPlayerSecretInRoom(pin, playerId, playerSecret))) {
+        return NextResponse.json(
+          { success: false, error: "Phiên người chơi không hợp lệ hoặc đã hết hạn" },
+          { status: 403 }
+        );
+      }
+      const res = await buyFarmScarecrowInRoom(pin, playerId);
+      return NextResponse.json({
+        success: true,
+        banner: res.banner,
+        room: viewRoom(res.room),
+      });
+    }
+
+    if (action === "cheer") {
+      const { playerId, playerSecret, emojiId } = body;
+      if (typeof playerId !== "string" || !playerId) {
+        return NextResponse.json({ success: false, error: "Thiếu playerId" }, { status: 400 });
+      }
+      const teacherBypass = await isTeacher(req);
+      if (!teacherBypass && !(await verifyPlayerSecretInRoom(pin, playerId, playerSecret))) {
+        return NextResponse.json(
+          { success: false, error: "Phiên người chơi không hợp lệ hoặc đã hết hạn" },
+          { status: 403 }
+        );
+      }
+      const safeEmoji: CheerEmojiId =
+        typeof emojiId === "string" && ["fire", "clap", "rocket", "brain"].includes(emojiId)
+          ? (emojiId as CheerEmojiId)
+          : "fire";
+      const res = await sendCheerInRoom(pin, playerId, safeEmoji);
+      return NextResponse.json({
+        success: true,
+        cheer: res.cheer,
         room: viewRoom(res.room),
       });
     }

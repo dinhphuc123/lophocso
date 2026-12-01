@@ -719,6 +719,9 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                       className="group px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700/80 hover:border-rose-500/60 text-xs font-bold text-slate-100 flex items-center gap-2 shadow-md animate-in fade-in zoom-in-95 duration-200"
                     >
                       <span className="text-base">{av.emoji}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/40 text-[10px] font-extrabold text-indigo-200">
+                        {p.levelIcon || "🌱"} Lv.{p.level ?? 1}
+                      </span>
                       <span>{p.name}</span>
                       <button
                         type="button"
@@ -908,8 +911,31 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             </div>
           )}
 
+          {/* Mode Farm: Nông Trại Tri Thức */}
+          {room.mode === "farm" && (
+            <div className="flex items-center gap-3">
+              <span className="text-3xl animate-bounce">🌾</span>
+              <div>
+                <div className="text-xs font-bold text-emerald-400 uppercase tracking-widest">
+                  Nông Trại Tri Thức · Nuôi Cây Đổi Mùa Vàng
+                </div>
+                <div className="text-sm font-black text-amber-300">
+                  {room.lastEventBanner || "Trả lời đúng giúp cây tiến hóa lên Táo Kim Cương (+1200đ)!"}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Question Counter, Live Timer Controls & Submissions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {room.stageLevel && (
+              <span
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black uppercase tracking-wider shadow-sm ${room.stageLevel.badgeCls}`}
+                title={room.stageLevel.name}
+              >
+                {room.stageLevel.icon} {room.stageLevel.shortLabel}
+              </span>
+            )}
             <button
               type="button"
               onClick={toggleSound}
@@ -998,6 +1024,32 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             )}
           </div>
         </div>
+
+        {/* Live Psychological Alerts (Overtake / Comeback / Harvest) & Classroom Cheer Ticker */}
+        {(room.lastEventBanner || (room.recentCheers && room.recentCheers.length > 0)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-2xl bg-indigo-950/80 border border-indigo-500/40">
+            {room.lastEventBanner ? (
+              <div className="text-xs sm:text-sm font-black text-amber-300 flex items-center gap-1.5">
+                <span>⚡</span>
+                <span>{room.lastEventBanner}</span>
+              </div>
+            ) : (
+              <span />
+            )}
+            {room.recentCheers && room.recentCheers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {room.recentCheers.slice(-5).map((c) => (
+                  <span
+                    key={c.id}
+                    className="px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/40 text-xs font-bold text-white animate-bounce"
+                  >
+                    {c.emoji} {c.playerName}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Animated THPT Stage Visualizer (Golden Bell 50 seats + Rescue, F1 lanes, Mystery Box 16 grid, Boss RPG) */}
         <GameStageVisualizer

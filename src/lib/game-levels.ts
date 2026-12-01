@@ -1,0 +1,280 @@
+export interface StudentLevelInfo {
+  level: number;
+  title: string;
+  icon: string;
+  badgeCls: string;
+  totalXp: number;
+  levelFloorXp: number;
+  nextLevelXp: number;
+  progressPct: number;
+}
+
+export interface MatchStageInfo {
+  stage: 1 | 2 | 3;
+  name: string;
+  shortLabel: string;
+  multiplier: number;
+  icon: string;
+  badgeCls: string;
+}
+
+export type FarmWeatherKind = "sunny" | "golden_rain" | "locust_storm";
+
+export interface FarmCropTier {
+  stage: 0 | 1 | 2 | 3 | 4;
+  icon: string;
+  name: string;
+  harvestValue: number;
+  nextHint: string;
+}
+
+export const FARM_CROP_TIERS: Record<0 | 1 | 2 | 3 | 4, FarmCropTier> = {
+  0: {
+    stage: 0,
+    icon: "🟫",
+    name: "Đất Trống Màu Mỡ",
+    harvestValue: 0,
+    nextHint: "Trả lời đúng để gieo Mầm Xanh!",
+  },
+  1: {
+    stage: 1,
+    icon: "🌱",
+    name: "Mầm Xanh Non",
+    harvestValue: 120,
+    nextHint: "Nuôi tiếp lên 🌾 Lúa Vàng (+300đ)!",
+  },
+  2: {
+    stage: 2,
+    icon: "🌾",
+    name: "Lúa Vàng Trĩu Hạt",
+    harvestValue: 300,
+    nextHint: "Nuôi tiếp lên 🍓 Dâu Tây Đỏ (+650đ)!",
+  },
+  3: {
+    stage: 3,
+    icon: "🍓",
+    name: "Dâu Tây Phú Quý",
+    harvestValue: 650,
+    nextHint: "Chỉ 1 câu đúng nữa lên 🍎 Táo Kim Cương (+1200đ)!",
+  },
+  4: {
+    stage: 4,
+    icon: "🍎",
+    name: "Táo Kim Cương Hoàng Gia",
+    harvestValue: 1200,
+    nextHint: "Đạt cấp tối đa — Thu hoạch ngay để nhận siêu thưởng!",
+  },
+};
+
+export const FARM_WEATHER_INFO: Record<
+  FarmWeatherKind,
+  { icon: string; name: string; desc: string; cls: string }
+> = {
+  sunny: {
+    icon: "☀️",
+    name: "Nắng Ấm Thuận Hòa",
+    desc: "Thời tiết đẹp, nông sản lớn nhanh mỗi khi trả lời đúng.",
+    cls: "bg-amber-950/70 border-amber-400/50 text-amber-200",
+  },
+  golden_rain: {
+    icon: "🌧️✨",
+    name: "Mưa Vàng Phù Sa (×2 Thu Hoạch)",
+    desc: "Ai bấm Thu Hoạch ngay trong lúc Mưa Vàng sẽ được NHÂN ĐÔI sản lượng!",
+    cls: "bg-emerald-950/80 border-emerald-400 text-emerald-200",
+  },
+  locust_storm: {
+    icon: "🦗🌪️",
+    name: "Cảnh Báo Bão Châu Chấu!",
+    desc: "Cuối câu này, ruộng không có 🎎 Bù Nhìn Bảo Vệ sẽ bị giảm 1 cấp cây!",
+    cls: "bg-rose-950/80 border-rose-400 text-rose-200",
+  },
+};
+
+export const SCARECROW_COST = 150;
+
+export const CHEER_EMOJIS = [
+  { id: "fire", emoji: "🔥", label: "Quyết tâm" },
+  { id: "clap", emoji: "👏", label: "Tuyệt vời" },
+  { id: "rocket", emoji: "🚀", label: "Bứt phá" },
+  { id: "brain", emoji: "🧠", label: "Căng não" },
+] as const;
+
+export type CheerEmojiId = (typeof CHEER_EMOJIS)[number]["id"];
+
+const STUDENT_XP_STORAGE_KEY = "lhs_student_xp_v1";
+
+/**
+ * Computes student RPG Level (1..30+) from cumulative XP.
+ * Smooth curve: Level L requires 250 * (L - 1) * (1 + 0.12 * (L - 1)) XP.
+ */
+export function xpThresholdForLevel(level: number): number {
+  if (level <= 1) return 0;
+  const n = level - 1;
+  return Math.round(250 * n * (1 + 0.12 * n));
+}
+
+export function computeStudentLevel(rawXp = 0): StudentLevelInfo {
+  const totalXp = Math.max(0, Math.floor(rawXp));
+  let level = 1;
+  while (level < 50 && totalXp >= xpThresholdForLevel(level + 1)) {
+    level += 1;
+  }
+
+  const levelFloorXp = xpThresholdForLevel(level);
+  const nextLevelXp = xpThresholdForLevel(level + 1);
+  const span = Math.max(1, nextLevelXp - levelFloorXp);
+  const progressPct = Math.min(100, Math.max(0, Math.round(((totalXp - levelFloorXp) / span) * 100)));
+
+  if (level >= 30) {
+    return {
+      level,
+      title: "Đại Kiện Tướng",
+      icon: "🐉",
+      badgeCls: "bg-gradient-to-r from-amber-400 to-rose-500 text-slate-950",
+      totalXp,
+      levelFloorXp,
+      nextLevelXp,
+      progressPct,
+    };
+  }
+  if (level >= 20) {
+    return {
+      level,
+      title: "Kiện Tướng",
+      icon: "👑",
+      badgeCls: "bg-amber-500/25 border border-amber-400 text-amber-200",
+      totalXp,
+      levelFloorXp,
+      nextLevelXp,
+      progressPct,
+    };
+  }
+  if (level >= 15) {
+    return {
+      level,
+      title: "Thần Đồng",
+      icon: "💎",
+      badgeCls: "bg-cyan-500/25 border border-cyan-400 text-cyan-200",
+      totalXp,
+      levelFloorXp,
+      nextLevelXp,
+      progressPct,
+    };
+  }
+  if (level >= 10) {
+    return {
+      level,
+      title: "Cao Thủ",
+      icon: "🔥",
+      badgeCls: "bg-rose-500/25 border border-rose-400 text-rose-200",
+      totalXp,
+      levelFloorXp,
+      nextLevelXp,
+      progressPct,
+    };
+  }
+  if (level >= 6) {
+    return {
+      level,
+      title: "Chiến Binh",
+      icon: "⚡",
+      badgeCls: "bg-purple-500/25 border border-purple-400 text-purple-200",
+      totalXp,
+      levelFloorXp,
+      nextLevelXp,
+      progressPct,
+    };
+  }
+  if (level >= 3) {
+    return {
+      level,
+      title: "Học Giả",
+      icon: "📘",
+      badgeCls: "bg-blue-500/25 border border-blue-400 text-blue-200",
+      totalXp,
+      levelFloorXp,
+      nextLevelXp,
+      progressPct,
+    };
+  }
+  return {
+    level,
+    title: "Tân Binh",
+    icon: "🌱",
+    badgeCls: "bg-emerald-500/20 border border-emerald-400/50 text-emerald-200",
+    totalXp,
+    levelFloorXp,
+    nextLevelXp,
+    progressPct,
+  };
+}
+
+/**
+ * Computes the in-match Stage Level (Khởi động x1 -> Tăng tốc x1.5 -> Về đích Bùng nổ x2)
+ * based on question progress or Rush elapsed ratio.
+ */
+export function computeMatchStage(
+  currentIndex: number,
+  totalQuestions: number,
+  rushElapsedRatio?: number
+): MatchStageInfo {
+  const ratio =
+    typeof rushElapsedRatio === "number"
+      ? Math.min(1, Math.max(0, rushElapsedRatio))
+      : totalQuestions > 1
+      ? currentIndex / totalQuestions
+      : 0;
+
+  if (totalQuestions >= 3 && ratio >= 0.72) {
+    return {
+      stage: 3,
+      name: "Chặng 3 · Về Đích Bùng Nổ",
+      shortLabel: "LV.3 VỀ ĐÍCH ×2",
+      multiplier: 2.0,
+      icon: "🚀",
+      badgeCls: "bg-gradient-to-r from-rose-500 to-amber-500 text-white",
+    };
+  }
+
+  if (totalQuestions >= 2 && ratio >= 0.38) {
+    return {
+      stage: 2,
+      name: "Chặng 2 · Tăng Tốc Bứt Phá",
+      shortLabel: "LV.2 TĂNG TỐC ×1.5",
+      multiplier: 1.5,
+      icon: "⚡",
+      badgeCls: "bg-amber-500/20 border border-amber-400 text-amber-300",
+    };
+  }
+
+  return {
+    stage: 1,
+    name: "Chặng 1 · Khởi Động",
+    shortLabel: "LV.1 KHỞI ĐỘNG ×1",
+    multiplier: 1.0,
+    icon: "🎯",
+    badgeCls: "bg-emerald-500/20 border border-emerald-400/60 text-emerald-300",
+  };
+}
+
+export function loadStudentXp(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = Number(window.localStorage.getItem(STUDENT_XP_STORAGE_KEY) || "0");
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function addStudentXp(delta: number): number {
+  if (typeof window === "undefined") return 0;
+  const clean = Math.max(0, Math.floor(delta));
+  const next = loadStudentXp() + clean;
+  try {
+    window.localStorage.setItem(STUDENT_XP_STORAGE_KEY, String(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}

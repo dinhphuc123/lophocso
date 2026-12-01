@@ -95,6 +95,20 @@ export const GAME_CATALOG: Record<GameMode, GameCatalogItem> = {
     ],
     proTip: "Bấm nút Kính Lúp Manh Mối khi gặp câu hỏi tình huống khó.",
   },
+  farm: {
+    mode: "farm",
+    icon: "🌾",
+    name: "Nông Trại Tri Thức — Mùa Vàng Bội Thu",
+    shortName: "Nông Trại Tri Thức",
+    badge: "NUÔI CÂY ×10 LÃI",
+    tagline: "Trả lời đúng giúp cây lớn qua 4 cấp (Mầm ➔ Lúa Vàng ➔ Dâu Tây ➔ Táo Kim Cương), canh Mưa Vàng ×2 để thu hoạch bùng nổ!",
+    howToPlay: [
+      "Mỗi câu trả lời đúng giúp nông sản trên ruộng tiến hóa lên cấp cao hơn (giá trị tăng gấp 10 lần từ +120đ lên +1200đ).",
+      "Em tự quyết định chiến thuật: Thu hoạch ăn chắc ngay hoặc nuôi tiếp chờ 🌧️ Mưa Vàng Phù Sa (nhân ×2 tiền thu hoạch)!",
+      "Dựng 🎎 Bù Nhìn Bảo Vệ (150đ hoặc miễn phí khi đạt Chuỗi ×3) để chặn đứng 🦗 Bão Châu Chấu bảo vệ mùa màng.",
+    ],
+    proTip: "Giữ cây lên Táo Kim Cương (+1200đ) và thu hoạch đúng lúc Mưa Vàng Phù Sa sẽ mang về +2400đ chỉ trong 1 cú chạm!",
+  },
 };
 
 export const POWERUP_INFO: Record<

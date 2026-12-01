@@ -3,6 +3,7 @@
 import { Flame, Gift, Shield, Sparkles, Trophy, Zap } from "lucide-react";
 import { RoomView } from "@/lib/game-store";
 import { getAvatarInfo } from "@/lib/avatars";
+import { FARM_CROP_TIERS, FARM_WEATHER_INFO } from "@/lib/game-levels";
 
 interface GameStageVisualizerProps {
   room: RoomView;
@@ -165,6 +166,51 @@ export function GameStageVisualizer({
   }
 
   // 4. ARENA BOSS BATTLE — Boss HP Bar + Top Damage Dealers
+  if (room.mode === "farm") {
+    const weather = FARM_WEATHER_INFO[room.farmWeather || "sunny"];
+    return (
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-amber-950/60 border border-emerald-500/40 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+            <span className="text-xl animate-bounce">🌾</span>
+            <span>Nông Trại Tri Thức Toàn Lớp · Mùa Vàng Bội Thu</span>
+          </div>
+          <div className={`px-3 py-1 rounded-full border text-xs font-black flex items-center gap-1.5 ${weather.cls}`}>
+            <span>{weather.icon}</span>
+            <span>{weather.name}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-8 gap-2">
+          {players.slice(0, 32).map((p) => {
+            const stage = Math.min(4, Math.max(0, p.cropStage ?? 0)) as 0 | 1 | 2 | 3 | 4;
+            const crop = FARM_CROP_TIERS[stage];
+            return (
+              <div
+                key={p.id}
+                className={`p-2 rounded-xl border text-center transition-all ${
+                  stage >= 3
+                    ? "bg-amber-950/80 border-amber-400 text-amber-100 shadow-md shadow-amber-500/10"
+                    : stage >= 1
+                    ? "bg-emerald-950/80 border-emerald-500/60 text-emerald-100"
+                    : "bg-slate-950/80 border-slate-800 text-slate-300"
+                }`}
+              >
+                <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
+                  <span>Lv.{p.level ?? 1}</span>
+                  <span>{p.hasScarecrow ? "🎎" : p.feverActive ? "🔥" : ""}</span>
+                </div>
+                <div className="text-xl leading-none my-1">{crop.icon}</div>
+                <div className="text-[10px] font-bold truncate">{p.name.replace(/^#\d+\s*/, "")}</div>
+                <div className="text-[10px] font-mono font-black text-amber-300">{p.score}đ</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   if (room.mode === "arena") {
     const hpPercent = Math.max(0, Math.round((room.bossHp / Math.max(1, room.maxBossHp)) * 100));
     return (

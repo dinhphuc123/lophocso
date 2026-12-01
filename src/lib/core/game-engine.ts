@@ -6,8 +6,19 @@ import { matchShort } from "../grader";
 import { inferQuestionTimeSec } from "../question-timer";
 import { safeEqual } from "../auth";
 import { GameRoomAdapter, getGameRoomAdapter } from "../redis-adapter";
+import {
+  CHEER_EMOJIS,
+  CheerEmojiId,
+  computeMatchStage,
+  computeStudentLevel,
+  FARM_CROP_TIERS,
+  FARM_WEATHER_INFO,
+  FarmWeatherKind,
+  SCARECROW_COST,
+} from "../game-levels";
 import type {
   BonusAwardSummary,
+  CheerReactionItem,
   GameControlMode,
   GameMode,
   GamePacingMode,
@@ -193,6 +204,49 @@ class CyberGatesModeStrategy extends BaseModeStrategy {
   }
 }
 
+class FarmModeStrategy extends BaseModeStrategy {
+  constructor() {
+    super("farm", 45, 90, 60, 15, false);
+  }
+
+  onStart(room: GameRoom): void {
+    room.farmWeather = "sunny";
+  }
+
+  onAnswer(room: GameRoom, player: GamePlayer, isCorrect: boolean): void {
+    if (isCorrect) {
+      const nextStage = Math.min(4, (player.cropStage ?? 0) + 1) as 0 | 1 | 2 | 3 | 4;
+      player.cropStage = nextStage;
+      player.crops = (player.crops ?? 0) + 1;
+      if (player.streak >= 3 && !player.hasScarecrow) {
+        player.hasScarecrow = true;
+        room.lastEventBanner = `🎎 ${player.name} đạt Chuỗi ×${player.streak} và được tặng Bù Nhìn Bảo Vệ miễn phí!`;
+      }
+    }
+  }
+
+  onReveal(room: GameRoom, active: GamePlayer[]): void {
+    if (room.farmWeather === "locust_storm") {
+      let protectedCount = 0;
+      let damagedCount = 0;
+      for (const p of active) {
+        if ((p.cropStage ?? 0) > 0) {
+          if (p.hasScarecrow) {
+            p.hasScarecrow = false;
+            protectedCount += 1;
+          } else {
+            p.cropStage = Math.max(0, (p.cropStage ?? 0) - 1);
+            damagedCount += 1;
+          }
+        }
+      }
+      if (protectedCount > 0 || damagedCount > 0) {
+        room.lastEventBanner = `🦗 Bão Châu Chấu quét qua: ${protectedCount} ruộng có Bù Nhìn bình an, ${damagedCount} ruộng giảm 1 cấp cây!`;
+      }
+    }
+  }
+}
+
 export const GAME_MODE_STRATEGIES: Record<GameMode, GameModeStrategy> = {
   arena: new ArenaModeStrategy(),
   bomb: new BombModeStrategy(),
@@ -200,6 +254,7 @@ export const GAME_MODE_STRATEGIES: Record<GameMode, GameModeStrategy> = {
   golden_bell: new GoldenBellModeStrategy(),
   mystery_box: new MysteryBoxModeStrategy(),
   cyber_gates: new CyberGatesModeStrategy(),
+  farm: new FarmModeStrategy(),
 };
 
 declare global {
@@ -463,30 +518,53 @@ export class GameRoomEngine {
   toView(room: GameRoom): RoomView {
     const q = room.questions[room.currentQuestionIndex];
     const inPlay = room.state === "question" || room.state === "reveal";
+    const now = Date.now();
     const players = Object.values(room.players)
-      .map<PlayerView>((p) => ({
-        id: p.id,
-        studentStt: p.studentStt,
-        name: p.name,
-        avatar: p.avatar || "fox",
-        teamId: p.teamId,
-        score: p.score,
-        streak: p.streak,
-        lives: p.lives,
-        crops: p.crops,
-        correctCount: p.correctCount ?? 0,
-        answeredCount: p.answeredCount ?? 0,
-        hasShield: p.hasShield,
-        powerUp: p.powerUp,
-        doubleNext: p.doubleNext,
-        frozenUntil: p.frozenUntil,
-        pendingBoxOpens: p.pendingBoxOpens ?? 0,
-        rushQuestionIndex: p.rushQuestionIndex ?? 0,
-        answered: this.hasAnswered(room, p),
-        lastCorrect: this.hasAnswered(room, p) ? p.lastAnswer?.isCorrect : undefined,
-        lastEarned: this.hasAnswered(room, p) ? p.lastAnswer?.earnedScore : undefined,
-      }))
+      .map<PlayerView>((p) => {
+        const lvl = computeStudentLevel((p.baseXp ?? 0) + Math.max(0, p.score));
+        return {
+          id: p.id,
+          studentStt: p.studentStt,
+          name: p.name,
+          avatar: p.avatar || "fox",
+          teamId: p.teamId,
+          score: p.score,
+          streak: p.streak,
+          comebackReady: Boolean(p.comebackReady),
+          feverActive: p.streak >= 3,
+          level: lvl.level,
+          levelTitle: lvl.title,
+          levelIcon: lvl.icon,
+          lives: p.lives,
+          crops: p.crops,
+          cropStage: p.cropStage ?? 0,
+          harvestedCount: p.harvestedCount ?? 0,
+          hasScarecrow: Boolean(p.hasScarecrow),
+          correctCount: p.correctCount ?? 0,
+          answeredCount: p.answeredCount ?? 0,
+          hasShield: p.hasShield,
+          powerUp: p.powerUp,
+          doubleNext: p.doubleNext,
+          frozenUntil: p.frozenUntil,
+          pendingBoxOpens: p.pendingBoxOpens ?? 0,
+          rushQuestionIndex: p.rushQuestionIndex ?? 0,
+          answered: this.hasAnswered(room, p),
+          lastCorrect: this.hasAnswered(room, p) ? p.lastAnswer?.isCorrect : undefined,
+          lastEarned: this.hasAnswered(room, p) ? p.lastAnswer?.earnedScore : undefined,
+        };
+      })
       .sort((a, b) => b.score - a.score);
+
+    const rushElapsedRatio =
+      room.pacingMode === "rush" && inPlay && (room.rushDurationSec || 300) > 0
+        ? 1 - this.computeRemainingMs(room) / ((room.rushDurationSec || 300) * 1000)
+        : undefined;
+    const stageLevel = computeMatchStage(
+      room.currentQuestionIndex,
+      room.totalQuestions,
+      rushElapsedRatio
+    );
+    const recentCheers = (room.recentCheers || []).filter((c) => now - c.at <= 10_000);
 
     let correct: unknown;
     let optionCounts: Record<string, number> | undefined;
@@ -661,6 +739,9 @@ export class GameRoomEngine {
         label: b.opened ? b.label : undefined,
       })),
       lastEventBanner: room.lastEventBanner,
+      farmWeather: room.farmWeather,
+      stageLevel,
+      recentCheers,
       farmCrops: players.reduce((a, p) => a + p.crops, 0),
       winner: room.winner,
     };
@@ -684,7 +765,8 @@ export class GameRoomEngine {
     existingId?: string,
     studentStt?: number,
     teamId?: TeamId,
-    existingSecret?: string
+    existingSecret?: string,
+    baseXp?: number
   ): Promise<{ player: GamePlayer; room: GameRoom }> {
     return this.withRoomLock(pin, async () => {
       const room = await this.getAdapter().get(pin);
@@ -692,6 +774,10 @@ export class GameRoomEngine {
 
       const validTeam: TeamId | undefined =
         teamId && TEAM_DEFS.some((t) => t.id === teamId) ? teamId : undefined;
+      const safeBaseXp =
+        typeof baseXp === "number" && Number.isFinite(baseXp) && baseXp >= 0
+          ? Math.min(250_000, Math.floor(baseXp))
+          : undefined;
 
       // Reconnect existing player ONLY if secret matches (prevents F12 playerId hijacking)
       if (existingId && room.players[existingId]) {
@@ -702,6 +788,7 @@ export class GameRoomEngine {
           if (avatar) p.avatar = avatar;
           if (typeof studentStt === "number") p.studentStt = studentStt;
           if (validTeam) p.teamId = validTeam;
+          if (typeof safeBaseXp === "number") p.baseXp = safeBaseXp;
           if (playerName.trim()) p.name = playerName.trim().slice(0, 40);
           await this.notify(room);
           return { player: p, room };
@@ -721,6 +808,7 @@ export class GameRoomEngine {
           if (!byStt.secret) byStt.secret = crypto.randomUUID();
           if (avatar) byStt.avatar = avatar;
           if (validTeam) byStt.teamId = validTeam;
+          if (typeof safeBaseXp === "number") byStt.baseXp = safeBaseXp;
           await this.notify(room);
           return { player: byStt, room };
         }
@@ -751,11 +839,17 @@ export class GameRoomEngine {
         name,
         avatar: avatar || "fox",
         teamId: defaultTeam,
+        baseXp: safeBaseXp ?? 0,
         score: 0,
         streak: 0,
         maxStreak: 0,
+        wrongStreak: 0,
+        comebackReady: false,
         lives: strategy.initialLives,
         crops: 0,
+        cropStage: 0,
+        harvestedCount: 0,
+        hasScarecrow: false,
         correctCount: 0,
         answeredCount: 0,
         rushQuestionIndex: 0,
@@ -817,19 +911,48 @@ export class GameRoomEngine {
         remainingRatio = Math.min(Math.max(rem / Math.max(1000, totalMs), 0), 1);
       }
 
+      const allBefore = Object.values(room.players).sort((a, b) => b.score - a.score);
+      const prevLeader = allBefore.length >= 2 && allBefore[0].score >= 150 ? allBefore[0] : undefined;
+
       player.answeredCount = (player.answeredCount ?? 0) + 1;
+      const usedComeback = Boolean(isCorrect && player.comebackReady);
       if (isCorrect) {
         player.streak += 1;
         player.maxStreak = Math.max(player.maxStreak ?? 0, player.streak);
         player.correctCount = (player.correctCount ?? 0) + 1;
+        player.wrongStreak = 0;
+        player.comebackReady = false;
       } else {
         player.streak = 0;
+        player.wrongStreak = (player.wrongStreak ?? 0) + 1;
+        if (player.wrongStreak >= 2) {
+          player.comebackReady = true;
+        }
         if (isRush && strategy.enforcesElimination) {
           player.lives = Math.max(0, player.lives - 1);
         }
       }
 
+      const rushElapsedRatio =
+        isRush && (room.rushDurationSec || 300) > 0
+          ? 1 - this.computeRemainingMs(room) / ((room.rushDurationSec || 300) * 1000)
+          : undefined;
+      const stageInfo = computeMatchStage(
+        effectiveIndex,
+        room.totalQuestions,
+        rushElapsedRatio
+      );
+
       let earnedScore = strategy.calculateScore(remainingRatio, player.streak, fraction);
+      if (earnedScore > 0 && stageInfo.multiplier > 1) {
+        earnedScore = Math.round(earnedScore * stageInfo.multiplier);
+      }
+      if (isCorrect && player.streak >= 3) {
+        earnedScore += 40; // Fever Mode bonus
+      }
+      if (usedComeback) {
+        earnedScore = Math.round(earnedScore * 1.5);
+      }
       if (isCorrect && player.doubleNext) {
         earnedScore *= 2;
         player.doubleNext = false;
@@ -837,6 +960,12 @@ export class GameRoomEngine {
       player.score += earnedScore;
       strategy.onAnswer?.(room, player, isCorrect, earnedScore);
       player.lastAnswer = { questionIndex: effectiveIndex, answer, isCorrect, earnedScore };
+
+      if (isCorrect && prevLeader && prevLeader.id !== player.id && player.score > prevLeader.score) {
+        room.lastEventBanner = `👑 SOÁN NGÔI! ${player.name} vừa vượt qua ${prevLeader.name} để chiếm Top 1!`;
+      } else if (usedComeback) {
+        room.lastEventBanner = `⭐ BỨT PHÁ TRỞ LẠI! ${player.name} kích hoạt Ngôi Sao Khích Lệ ×1.5 (+${earnedScore}đ)!`;
+      }
 
       // In Time Rush mode, a 2+ correct streak grants a random Power-up if slot is empty (prevents spam)
       if (isRush && isCorrect && !player.powerUp && player.streak >= 2) {
@@ -1045,6 +1174,104 @@ export class GameRoomEngine {
     });
   }
 
+  /** Harvest evolved farm crop for gold points (2x during Golden Rain!) */
+  async harvestCrop(
+    pin: string,
+    playerId: string
+  ): Promise<{ harvestedStage: number; earnedScore: number; banner: string; room: GameRoom }> {
+    return this.withRoomLock(pin, async () => {
+      const room = await this.getAdapter().get(pin);
+      if (!room) throw new Error("Phòng không tồn tại");
+      if (room.mode !== "farm") throw new Error("Chỉ thu hoạch trong chế độ Nông Trại Tri Thức");
+      const player = room.players[playerId];
+      if (!player) throw new Error("Không tìm thấy người chơi");
+
+      const stage = Math.min(4, Math.max(0, player.cropStage ?? 0)) as 0 | 1 | 2 | 3 | 4;
+      if (stage === 0) {
+        throw new Error("Ruộng đang trống — hãy trả lời đúng câu hỏi để gieo hạt trước nhé!");
+      }
+
+      const tier = FARM_CROP_TIERS[stage];
+      const weatherBonus = room.farmWeather === "golden_rain" ? 2 : 1;
+      const earnedScore = tier.harvestValue * weatherBonus;
+
+      player.score += earnedScore;
+      player.cropStage = 0;
+      player.harvestedCount = (player.harvestedCount ?? 0) + 1;
+
+      const banner =
+        weatherBonus > 1
+          ? `🌧️✨ MÙA VÀNG ×2! ${player.name} thu hoạch ${tier.icon} ${tier.name} nhận +${earnedScore}đ!`
+          : `🌾 ${player.name} thu hoạch ${tier.icon} ${tier.name} nhận +${earnedScore}đ!`;
+
+      room.lastEventBanner = banner;
+      await this.notify(room);
+      return { harvestedStage: stage, earnedScore, banner, room };
+    });
+  }
+
+  /** Buy a Scarecrow shield to protect farm crops against Locust Storms */
+  async buyScarecrow(
+    pin: string,
+    playerId: string
+  ): Promise<{ banner: string; room: GameRoom }> {
+    return this.withRoomLock(pin, async () => {
+      const room = await this.getAdapter().get(pin);
+      if (!room) throw new Error("Phòng không tồn tại");
+      if (room.mode !== "farm") throw new Error("Chỉ mua Bù Nhìn trong chế độ Nông Trại");
+      const player = room.players[playerId];
+      if (!player) throw new Error("Không tìm thấy người chơi");
+      if (player.hasScarecrow) {
+        throw new Error("Ruộng của em đã có Bù Nhìn Bảo Vệ rồi!");
+      }
+      if (player.score < SCARECROW_COST) {
+        throw new Error(`Cần tối thiểu ${SCARECROW_COST}đ để dựng Bù Nhìn (hoặc đạt Chuỗi ×3 để nhận miễn phí)!`);
+      }
+
+      player.score -= SCARECROW_COST;
+      player.hasScarecrow = true;
+      const banner = `🎎 ${player.name} vừa dựng Bù Nhìn Bảo Vệ nông sản trước Bão Châu Chấu!`;
+      room.lastEventBanner = banner;
+      await this.notify(room);
+      return { banner, room };
+    });
+  }
+
+  /** Send a positive classroom cheer reaction to float onto the TV screen (3s cooldown anti-spam) */
+  async sendCheer(
+    pin: string,
+    playerId: string,
+    emojiId: CheerEmojiId
+  ): Promise<{ cheer: CheerReactionItem; room: GameRoom }> {
+    return this.withRoomLock(pin, async () => {
+      const room = await this.getAdapter().get(pin);
+      if (!room) throw new Error("Phòng không tồn tại");
+      const player = room.players[playerId];
+      if (!player) throw new Error("Không tìm thấy người chơi");
+
+      const now = Date.now();
+      if (player.lastCheerAt && now - player.lastCheerAt < 3000) {
+        throw new Error("Hãy chờ 3 giây trước khi thả cảm xúc tiếp nhé!");
+      }
+
+      const found = CHEER_EMOJIS.find((e) => e.id === emojiId) || CHEER_EMOJIS[0];
+      player.lastCheerAt = now;
+
+      const cheer: CheerReactionItem = {
+        id: `${playerId}_${now}`,
+        playerName: player.name,
+        emoji: found.emoji,
+        label: found.label,
+        at: now,
+      };
+      const existing = (room.recentCheers || []).filter((c) => now - c.at <= 10_000);
+      room.recentCheers = [...existing.slice(-7), cheer];
+
+      await this.notify(room);
+      return { cheer, room };
+    });
+  }
+
   async controlRoom(
     pin: string,
     action: RoomControlCommand,
@@ -1064,6 +1291,22 @@ export class GameRoomEngine {
         room.isPaused = false;
         room.pausedRemainingMs = undefined;
         room.lastEventBanner = undefined;
+
+        if (room.mode === "farm") {
+          let nextWeather: FarmWeatherKind = "sunny";
+          if (index > 0) {
+            if (index === room.totalQuestions - 1 || index % 3 === 2) {
+              nextWeather = "golden_rain";
+            } else if (index >= 2 && index % 3 === 0) {
+              nextWeather = "locust_storm";
+            }
+          }
+          room.farmWeather = nextWeather;
+          if (nextWeather !== "sunny") {
+            const w = FARM_WEATHER_INFO[nextWeather];
+            room.lastEventBanner = `${w.icon} DỰ BÁO THỜI TIẾT: ${w.name} — ${w.desc}`;
+          }
+        }
       };
 
       if (action === "toggle_lock") {

@@ -1,12 +1,13 @@
 import { Exam, Question } from "./types";
 import { toPublicQuestion } from "./sanitize";
 import { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes } from "./core/game-engine";
+import type { CheerEmojiId, FarmWeatherKind, MatchStageInfo } from "./game-levels";
 
 export type PublicQuestion = ReturnType<typeof toPublicQuestion>;
 
 export { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes };
 
-export type GameMode = "arena" | "bomb" | "race" | "golden_bell" | "mystery_box" | "cyber_gates";
+export type GameMode = "arena" | "bomb" | "race" | "golden_bell" | "mystery_box" | "cyber_gates" | "farm";
 export type GameControlMode = "mobile_pin" | "tv_teams" | "plickers_class";
 export type GamePacingMode = "synchronized" | "rush" | "untimed";
 export type RoomState = "lobby" | "question" | "reveal" | "ended";
@@ -79,6 +80,14 @@ export interface RoomCreateOptions {
   questionTimers?: Record<string, number>;
 }
 
+export interface CheerReactionItem {
+  id: string;
+  playerName: string;
+  emoji: string;
+  label: string;
+  at: number;
+}
+
 export interface GamePlayer {
   id: string;
   secret?: string;
@@ -86,11 +95,17 @@ export interface GamePlayer {
   name: string;
   avatar?: string;
   teamId?: TeamId;
+  baseXp?: number;
   score: number;
   streak: number;
   maxStreak?: number;
+  wrongStreak?: number;
+  comebackReady?: boolean;
   lives: number;
   crops: number;
+  cropStage?: number;
+  harvestedCount?: number;
+  hasScarecrow?: boolean;
   correctCount: number;
   answeredCount?: number;
   hasShield?: boolean;
@@ -100,6 +115,7 @@ export interface GamePlayer {
   freezeImmuneUntil?: number;
   pendingBoxOpens?: number;
   rushQuestionIndex?: number;
+  lastCheerAt?: number;
   lastEventAt?: number;
   lastAnswer?: { questionIndex: number; answer?: unknown; isCorrect: boolean; earnedScore: number };
 }
@@ -129,6 +145,8 @@ export interface GameRoom {
   pausedRemainingMs?: number;
   lastRescuedAt?: number;
   lastEventBanner?: string;
+  farmWeather?: FarmWeatherKind;
+  recentCheers?: CheerReactionItem[];
   mysteryBoxes?: MysteryBoxItem[];
   players: Record<string, GamePlayer>;
   questions: Question[];
@@ -146,8 +164,12 @@ export interface PlayerView
     | "teamId"
     | "score"
     | "streak"
+    | "comebackReady"
     | "lives"
     | "crops"
+    | "cropStage"
+    | "harvestedCount"
+    | "hasScarecrow"
     | "correctCount"
     | "answeredCount"
     | "hasShield"
@@ -158,6 +180,10 @@ export interface PlayerView
     | "rushQuestionIndex"
   > {
   answered: boolean;
+  feverActive?: boolean;
+  level?: number;
+  levelTitle?: string;
+  levelIcon?: string;
   lastCorrect?: boolean;
   lastEarned?: number;
 }
@@ -200,6 +226,9 @@ export interface RoomView {
     label?: string;
   }>;
   lastEventBanner?: string;
+  farmWeather?: FarmWeatherKind;
+  stageLevel?: MatchStageInfo;
+  recentCheers?: CheerReactionItem[];
   farmCrops: number;
   winner?: "class" | "boss";
 }
@@ -235,9 +264,10 @@ export const joinGameRoom = (
   existingId?: string,
   studentStt?: number,
   teamId?: TeamId,
-  existingSecret?: string
+  existingSecret?: string,
+  baseXp?: number
 ): Promise<{ player: GamePlayer; room: GameRoom }> =>
-  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret);
+  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret, baseXp);
 
 export const verifyPlayerSecretInRoom = (
   pin: string,
@@ -263,6 +293,22 @@ export const activateRushPowerUpInRoom = (
   pin: string,
   playerId: string
 ) => gameEngine.usePowerUp(pin, playerId);
+
+export const harvestFarmCropInRoom = (
+  pin: string,
+  playerId: string
+) => gameEngine.harvestCrop(pin, playerId);
+
+export const buyFarmScarecrowInRoom = (
+  pin: string,
+  playerId: string
+) => gameEngine.buyScarecrow(pin, playerId);
+
+export const sendCheerInRoom = (
+  pin: string,
+  playerId: string,
+  emojiId: CheerEmojiId
+) => gameEngine.sendCheer(pin, playerId, emojiId);
 
 export const updateRoomControl = (
   pin: string,

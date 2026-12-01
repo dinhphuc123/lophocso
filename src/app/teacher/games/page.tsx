@@ -16,6 +16,7 @@ import {
   Tv,
   QrCode,
   Share2,
+  Sprout,
 } from "lucide-react";
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
@@ -28,6 +29,7 @@ const VALID_MODES: GameMode[] = [
   "race",
   "mystery_box",
   "arena",
+  "farm",
 ];
 
 function GamesContent() {
@@ -372,6 +374,28 @@ function GamesContent() {
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {GAME_CATALOG.arena.tagline}
+                </p>
+              </div>
+
+              <div
+                onClick={() => handleSelectMode("farm")}
+                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all sm:col-span-2 ${
+                  selectedMode === "farm"
+                    ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 shadow-sm"
+                    : "border-border bg-card hover:border-emerald-300"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Sprout className="w-6 h-6 text-emerald-600" />
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
+                    {GAME_CATALOG.farm.badge}
+                  </span>
+                </div>
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.farm.icon} {GAME_CATALOG.farm.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.farm.tagline}
                 </p>
               </div>
             </div>
