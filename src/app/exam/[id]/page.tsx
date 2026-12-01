@@ -12,7 +12,7 @@ import {
   clearStudentSession,
 } from "@/lib/roster";
 import { MathText } from "@/components/MathText";
-import { QuestionFigures } from "@/components/QuestionFigures";
+import { OptionFigure, QuestionFigures } from "@/components/QuestionFigures";
 import { playSfx, launchConfetti } from "@/lib/effects";
 import { useStudentFontSize } from "@/lib/student-typography";
 
@@ -868,8 +868,13 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                         }`}>
                           {opt.id}
                         </span>
-                        <span className="flex-1 min-w-0 break-words overflow-x-auto">
-                          <MathText content={opt.text} />
+                        <span className="flex-1 min-w-0">
+                          {opt.text && (
+                            <span className="block break-words overflow-x-auto">
+                              <MathText content={opt.text} />
+                            </span>
+                          )}
+                          <OptionFigure imageUrl={opt.imageUrl} optionId={opt.id} compact />
                         </span>
                       </button>
                     );

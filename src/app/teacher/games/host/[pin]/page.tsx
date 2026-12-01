@@ -32,6 +32,8 @@ import { CyberScenarioSvg, CyberShieldTray, speakVietnameseText, stopVietnameseS
 import { GameStageVisualizer, TvTeamActionPanel } from "@/components/games/GameStages";
 import { HostBonusPointsModal, HostLeaderboardModal } from "@/components/games/HostModals";
 import { MathText } from "@/components/MathText";
+import { OptionFigure, QuestionFigures, getQuestionImageList } from "@/components/QuestionFigures";
+import { LEVEL_LABELS, questionTypeLabel } from "@/lib/student-typography";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { playSfx, launchConfetti, setSoundMuted, playLobbyBgm, playCountdownBgm, stopBgm } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
@@ -58,6 +60,21 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   const [podiumStep, setPodiumStep] = useState(0);
   const [showHardestModal, setShowHardestModal] = useState(false);
   const [hardestSlideIdx, setHardestSlideIdx] = useState(0);
+  const [tvScale, setTvScale] = useState<0 | 1 | 2>(0);
+  const [hideStageOnQuestion, setHideStageOnQuestion] = useState(false);
+
+  const tvStemCls =
+    tvScale === 2
+      ? "text-[24pt] sm:text-[30pt]"
+      : tvScale === 1
+      ? "text-[21pt] sm:text-[26pt]"
+      : "text-[18pt] sm:text-[23pt]";
+  const tvOptionCls =
+    tvScale === 2
+      ? "text-[20pt] sm:text-[24pt]"
+      : tvScale === 1
+      ? "text-[18pt] sm:text-[21pt]"
+      : "text-[15pt] sm:text-[18pt]";
 
   // Staggered Podium Top 3 Reveal (3 -> 2 -> 1) when match ends
   useEffect(() => {
@@ -574,6 +591,26 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
             <button
               type="button"
+              onClick={() => setTvScale((s) => ((s + 1) % 3) as 0 | 1 | 2)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-black cursor-pointer"
+              title="Đổi cỡ chữ đề trên Tivi (A / A+ / A++)"
+            >
+              {tvScale === 0 ? "A" : tvScale === 1 ? "A+" : "A++"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setHideStageOnQuestion((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                hideStageOnQuestion
+                  ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                  : "border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300"
+              }`}
+              title="Thu gọn sân khấu game để ưu tiên diện tích cho đề Toán dài / hình vẽ lớn"
+            >
+              {hideStageOnQuestion ? "👁️ Hiện Sân Khấu" : "📐 Rộng Đề"}
+            </button>
+            <button
+              type="button"
               onClick={toggleSound}
               className={`p-2 rounded-full border transition-colors cursor-pointer ${
                 isMuted
@@ -938,6 +975,26 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             )}
             <button
               type="button"
+              onClick={() => setTvScale((s) => ((s + 1) % 3) as 0 | 1 | 2)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-black cursor-pointer"
+              title="Đổi cỡ chữ đề trên Tivi (A / A+ / A++)"
+            >
+              {tvScale === 0 ? "A" : tvScale === 1 ? "A+" : "A++"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setHideStageOnQuestion((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                hideStageOnQuestion
+                  ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                  : "border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300"
+              }`}
+              title="Thu gọn sân khấu game để ưu tiên diện tích cho đề Toán dài / hình vẽ lớn"
+            >
+              {hideStageOnQuestion ? "👁️ Hiện Sân Khấu" : "📐 Rộng Đề"}
+            </button>
+            <button
+              type="button"
               onClick={toggleSound}
               className={`p-2 rounded-xl border transition-colors cursor-pointer ${
                 isMuted
@@ -1051,12 +1108,14 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           </div>
         )}
 
-        {/* Animated THPT Stage Visualizer (Golden Bell 50 seats + Rescue, F1 lanes, Mystery Box 16 grid, Boss RPG) */}
-        <GameStageVisualizer
-          room={room}
-          onRescueAll={() => sendControl("rescue")}
-          onHostOpenMysteryBox={handleHostOpenMysteryBox}
-        />
+        {/* Animated THPT Stage Visualizer (collapsible via "📐 Rộng Đề" when math figure is tall) */}
+        {!hideStageOnQuestion && (
+          <GameStageVisualizer
+            room={room}
+            onRescueAll={() => sendControl("rescue")}
+            onHostOpenMysteryBox={handleHostOpenMysteryBox}
+          />
+        )}
         <TvTeamActionPanel room={room} onAwardTeamAnswer={handleTvTeamAnswer} />
 
         {/* Question Board */}
@@ -1150,33 +1209,70 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
               );
             })()}
 
-            {room.mode !== "cyber_gates" && (
-              <div className="p-6 sm:p-8 rounded-3xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
-                <div className="text-xs uppercase tracking-widest text-amber-400 font-bold">
-                  {currentQ.level && `[${currentQ.level}] · `}
-                  {currentQ.type === "multiple_choice"
-                    ? "Chọn 1 đáp án đúng"
-                    : currentQ.type === "true_false"
-                    ? "Đúng / Sai"
-                    : "Trả lời ngắn"}
-                </div>
+            {room.mode !== "cyber_gates" && (() => {
+              const figs = getQuestionImageList(currentQ.imageUrl, currentQ.imageUrls);
+              const hasFigs = figs.length > 0;
+              const isLongStem =
+                (currentQ.text || "").length > 70 ||
+                (currentQ.text || "").includes("\n") ||
+                (currentQ.text || "").includes("|");
+              const lvlBadge = currentQ.level ? LEVEL_LABELS[currentQ.level] : undefined;
 
-                <div className="text-[20pt] sm:text-[24pt] font-bold leading-relaxed text-slate-100">
-                  <MathText content={currentQ.text} />
-                </div>
-
-                {currentQ.imageUrl && (
-                  <div className="flex justify-center pt-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={currentQ.imageUrl}
-                      alt="Hình minh họa"
-                      className="max-h-60 rounded-xl bg-white p-2 border border-slate-700 shadow-md object-contain"
-                    />
+              return (
+                <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/95 border border-slate-700/80 shadow-2xl space-y-4 text-left">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-3 py-1 rounded-full bg-blue-600 text-white text-xs font-black tracking-wide">
+                        CÂU {room.currentQuestionIndex + 1} / {room.totalQuestions}
+                      </span>
+                      {currentQ.level && (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full border text-xs font-bold ${
+                            lvlBadge?.cls || "bg-amber-500/20 border-amber-400/50 text-amber-300"
+                          }`}
+                        >
+                          {lvlBadge ? `${currentQ.level} · ${lvlBadge.label}` : currentQ.level}
+                        </span>
+                      )}
+                      {currentQ.topic && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-semibold">
+                          {currentQ.topic}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs uppercase tracking-wider text-amber-400 font-extrabold">
+                      {questionTypeLabel(currentQ.type)}
+                    </span>
                   </div>
-                )}
-              </div>
-            )}
+
+                  <div
+                    className={
+                      hasFigs
+                        ? "grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
+                        : ""
+                    }
+                  >
+                    <div
+                      className={`${hasFigs ? "lg:col-span-7" : ""} ${tvStemCls} font-bold leading-relaxed text-slate-50 whitespace-pre-wrap break-words overflow-x-auto ${
+                        !hasFigs && !isLongStem ? "text-center" : "text-left"
+                      }`}
+                    >
+                      <MathText content={currentQ.text} />
+                    </div>
+                    {hasFigs && (
+                      <div className="lg:col-span-5 flex justify-center">
+                        <QuestionFigures
+                          imageUrl={currentQ.imageUrl}
+                          imageUrls={currentQ.imageUrls}
+                          questionNumber={room.currentQuestionIndex + 1}
+                          variant="presentation"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Multiple Choice Options */}
             {currentQ.type === "multiple_choice" && (
@@ -1188,23 +1284,71 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                   return (
                     <div
                       key={opt.id}
-                      className={`p-4 sm:p-5 rounded-2xl border-2 text-white shadow-md flex items-center justify-between transition-all ${
+                      className={`p-4 sm:p-5 rounded-2xl border-2 text-white shadow-md flex items-center justify-between gap-3 transition-all ${
                         theme.bg
                       } ${isReveal && !isCorrect ? "opacity-30" : ""} ${
-                        isReveal && isCorrect ? "ring-4 ring-white scale-102 font-bold" : ""
+                        isReveal && isCorrect ? "ring-4 ring-white scale-[1.01] font-bold" : ""
                       }`}
                     >
-                      <div className="flex items-center gap-3.5">
-                        <span className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center font-black text-xl shrink-0 shadow-inner">
+                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                        <span className="w-11 h-11 rounded-xl bg-black/25 border border-white/20 flex items-center justify-center font-black text-xl shrink-0 shadow-inner mt-0.5">
                           {opt.id}
                         </span>
-                        <span className="text-[18pt] sm:text-[20pt] font-semibold leading-snug">
-                          <MathText content={opt.text} />
-                        </span>
+                        <div className="min-w-0 flex-1 overflow-x-auto">
+                          {opt.text && (
+                            <div className={`${tvOptionCls} font-semibold leading-snug break-words`}>
+                              <MathText content={opt.text} />
+                            </div>
+                          )}
+                          <OptionFigure imageUrl={opt.imageUrl} optionId={opt.id} />
+                        </div>
                       </div>
 
                       {isCorrect && (
-                        <CheckCircle2 className="w-6 h-6 text-white shrink-0" />
+                        <CheckCircle2 className="w-7 h-7 text-white shrink-0" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* True / False 4-Statement Board (shown BOTH during Question and Reveal!) */}
+            {currentQ.type === "true_false" && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-left">
+                {(currentQ.subQuestions || []).map((sub) => {
+                  const correctMap =
+                    isReveal && typeof room.correct === "object" && room.correct !== null
+                      ? (room.correct as Record<string, boolean>)
+                      : undefined;
+                  const val = correctMap ? correctMap[sub.id] : undefined;
+                  return (
+                    <div
+                      key={sub.id}
+                      className={`p-4 sm:p-5 rounded-2xl border-2 flex items-start justify-between gap-3 ${
+                        val === true
+                          ? "bg-emerald-950/85 border-emerald-400 text-emerald-50"
+                          : val === false
+                          ? "bg-rose-950/85 border-rose-400 text-rose-50"
+                          : "bg-slate-900/95 border-slate-700 text-slate-100"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <span className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 font-black text-base flex items-center justify-center shrink-0 mt-0.5">
+                          {sub.id})
+                        </span>
+                        <div className={`${tvOptionCls} font-semibold leading-snug break-words overflow-x-auto flex-1 min-w-0`}>
+                          <MathText content={sub.text} />
+                        </div>
+                      </div>
+                      {typeof val === "boolean" && (
+                        <span
+                          className={`px-3 py-1 rounded-xl font-black text-sm shrink-0 ${
+                            val ? "bg-emerald-500 text-slate-950" : "bg-rose-500 text-white"
+                          }`}
+                        >
+                          {val ? "✓ ĐÚNG" : "✕ SAI"}
+                        </span>
                       )}
                     </div>
                   );
@@ -1248,23 +1392,6 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                 </div>
               );
             })()}
-
-            {/* True / False Reveal */}
-            {isReveal && currentQ.type === "true_false" && typeof room.correct === "object" && room.correct !== null && (
-              <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 text-left space-y-2">
-                <div className="text-xs font-bold text-amber-400 uppercase">Đáp án Đúng/Sai:</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {Object.entries(room.correct as Record<string, boolean>).map(([stmtId, val]) => (
-                    <div key={stmtId} className="p-2 rounded-xl bg-slate-800 flex items-center justify-between text-xs font-bold">
-                      <span>Ý {stmtId}:</span>
-                      <span className={val ? "text-emerald-400" : "text-rose-400"}>
-                        {val ? "ĐÚNG" : "SAI"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Short Answer Reveal */}
             {isReveal && currentQ.type === "short_answer" && (

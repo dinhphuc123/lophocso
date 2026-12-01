@@ -141,3 +141,68 @@ export function QuestionFigures({
     </>
   );
 }
+
+export function OptionFigure({
+  imageUrl,
+  optionId,
+  compact = false,
+}: {
+  imageUrl?: string;
+  optionId: string;
+  compact?: boolean;
+}) {
+  const [zoomed, setZoomed] = useState(false);
+  if (!imageUrl) return null;
+
+  return (
+    <>
+      <span className="relative inline-flex items-center mt-1.5 max-w-full">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={imageUrl}
+          alt={`Hình phương án ${optionId}`}
+          className={`${
+            compact ? "max-h-28" : "max-h-36 sm:max-h-44"
+          } max-w-full rounded-xl bg-white p-1.5 object-contain shadow-sm`}
+        />
+        <span
+          role="button"
+          tabIndex={0}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setZoomed(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              setZoomed(true);
+            }
+          }}
+          title="Phóng to hình đáp án"
+          className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-slate-900/80 hover:bg-slate-900 text-white text-[10px] font-bold flex items-center gap-0.5 cursor-zoom-in"
+        >
+          <ZoomIn className="w-3 h-3" />
+        </span>
+      </span>
+      {zoomed && (
+        <span
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setZoomed(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imageUrl}
+            alt={`Phóng to phương án ${optionId}`}
+            className="max-h-[90vh] max-w-[92vw] rounded-2xl bg-white p-4 object-contain shadow-2xl"
+          />
+        </span>
+      )}
+    </>
+  );
+}

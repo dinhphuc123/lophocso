@@ -22,8 +22,8 @@ import { CyberShieldTray } from "@/components/games/CyberGatesView";
 import { playSfx, launchConfetti, triggerHaptic, setSoundMuted } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
-import { QuestionFigures } from "@/components/QuestionFigures";
-import { useStudentFontSize, shouldStackChoices } from "@/lib/student-typography";
+import { OptionFigure, QuestionFigures } from "@/components/QuestionFigures";
+import { LEVEL_LABELS, questionTypeLabel, useStudentFontSize, shouldStackChoices } from "@/lib/student-typography";
 import { getGameCatalogItem, POWERUP_INFO } from "@/lib/game-catalog";
 import {
   addStudentXp,
@@ -48,6 +48,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
   const searchParams = useSearchParams();
   const { classes: fontCls, cycleFont } = useStudentFontSize();
   const [spectatorPick, setSpectatorPick] = useState<string | null>(null);
+  const [peekStemWhileWaiting, setPeekStemWhileWaiting] = useState(false);
   const initialName = searchParams.get("name") || "";
   const initialAvatar = searchParams.get("avatar") || "fox";
   const initialStt = searchParams.get("stt") ? Number(searchParams.get("stt")) : undefined;
@@ -217,6 +218,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
       setShortAnswerInput("");
       setTfAnswers({});
       setStudentClueOpen(false);
+      setPeekStemWhileWaiting(false);
     }
   }, [currentIdx, prevIdx, player?.answered]);
 
@@ -797,9 +799,9 @@ function PlaySessionContent({ pin }: { pin: string }) {
 
           {/* KaTeX [HDG] Explanation directly on student phone */}
           {room.explanation && (
-            <div className="p-3.5 rounded-2xl bg-slate-950/85 border border-white/20 max-w-md mx-auto text-left text-xs space-y-1">
-              <div className="font-black text-amber-300">💡 Hướng dẫn giải chi tiết:</div>
-              <div className="text-slate-100 leading-relaxed whitespace-pre-wrap">
+            <div className={`p-4 rounded-2xl bg-slate-950/90 border border-white/20 max-w-md mx-auto text-left space-y-1.5 overflow-x-auto ${fontCls.explanation}`}>
+              <div className="text-xs font-black text-amber-300 uppercase tracking-wider">💡 Hướng dẫn giải chi tiết:</div>
+              <div className="text-slate-100 whitespace-pre-wrap break-words">
                 <MathText content={room.explanation} />
               </div>
             </div>
@@ -1207,7 +1209,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
 
       {/* When answer submitted: waiting state */}
       {hasSubmittedThisQ ? (
-        <div className="my-auto text-center space-y-4 animate-in fade-in-50 duration-200">
+        <div className="my-auto w-full max-w-md mx-auto text-center space-y-4 animate-in fade-in-50 duration-200">
           <div className="w-24 h-24 rounded-3xl bg-indigo-950/80 border-2 border-amber-400 text-amber-300 mx-auto flex items-center justify-center shadow-xl shadow-amber-400/20 animate-pulse">
             {typeof selectedAnswer === "string" ? (
               <span className="text-4xl font-black">{selectedAnswer}</span>
@@ -1224,24 +1226,70 @@ function PlaySessionContent({ pin }: { pin: string }) {
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce [animation-delay:0.4s]" />
             </div>
           </div>
+
+          {currentQ && (
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPeekStemWhileWaiting((v) => !v)}
+                className="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-amber-300 cursor-pointer"
+              >
+                {peekStemWhileWaiting ? "Ẩn đề bài" : "📖 Xem lại đề vừa làm"}
+              </button>
+              {peekStemWhileWaiting && (
+                <div className={`p-4 rounded-2xl bg-slate-900/95 border border-slate-700 text-left text-white whitespace-pre-wrap break-words overflow-x-auto space-y-2.5 ${fontCls.question}`}>
+                  <MathText content={currentQ.text} />
+                  {(currentQ.imageUrl || (currentQ.imageUrls && currentQ.imageUrls.length > 0)) && (
+                    <QuestionFigures
+                      imageUrl={currentQ.imageUrl}
+                      imageUrls={currentQ.imageUrls}
+                      questionNumber={room.currentQuestionIndex + 1}
+                      variant="presentation"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         /* Action buttons for answering */
         <div className="my-auto w-full max-w-md mx-auto space-y-3">
-          {/* Question text display */}
-          {currentQ && (
-            <div className={`p-4 rounded-2xl bg-slate-900/95 border border-slate-700/90 text-white font-medium space-y-2.5 shadow-lg overflow-x-auto ${fontCls.question}`}>
-              <MathText content={currentQ.text} className="block break-words" />
-              {(currentQ.imageUrl || (currentQ.imageUrls && currentQ.imageUrls.length > 0)) && (
-                <QuestionFigures
-                  imageUrl={currentQ.imageUrl}
-                  imageUrls={currentQ.imageUrls}
-                  questionNumber={room.currentQuestionIndex + 1}
-                  variant="presentation"
-                />
-              )}
-            </div>
-          )}
+          {/* Question text display with International Exam Header */}
+          {currentQ && (() => {
+            const qNum = (isRushMode ? (player.rushQuestionIndex ?? 0) : room.currentQuestionIndex) + 1;
+            const lvl = currentQ.level ? LEVEL_LABELS[currentQ.level] : undefined;
+            return (
+              <div className="p-4 rounded-2xl bg-slate-900/95 border border-slate-700/90 text-white space-y-3 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-slate-800 text-[11px]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-black">
+                      Câu {qNum}
+                    </span>
+                    {currentQ.level && (
+                      <span className={`px-2 py-0.5 rounded-md border font-bold ${lvl?.cls || "bg-amber-500/20 border-amber-400/50 text-amber-300"}`}>
+                        {lvl ? `${currentQ.level} · ${lvl.label}` : currentQ.level}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-slate-400 font-semibold">
+                    {questionTypeLabel(currentQ.type)}
+                  </span>
+                </div>
+                <div className={`font-medium whitespace-pre-wrap break-words overflow-x-auto ${fontCls.question}`}>
+                  <MathText content={currentQ.text} className="block" />
+                </div>
+                {(currentQ.imageUrl || (currentQ.imageUrls && currentQ.imageUrls.length > 0)) && (
+                  <QuestionFigures
+                    imageUrl={currentQ.imageUrl}
+                    imageUrls={currentQ.imageUrls}
+                    questionNumber={qNum}
+                    variant="presentation"
+                  />
+                )}
+              </div>
+            );
+          })()}
           {room.mode === "cyber_gates" && (() => {
             const meta = getCyberGateStageMeta(room.examId, room.currentQuestionIndex);
             return (
@@ -1277,7 +1325,8 @@ function PlaySessionContent({ pin }: { pin: string }) {
               <div className={stacked ? "grid grid-cols-1 gap-2.5" : "grid grid-cols-2 gap-3"}>
                 {(["A", "B", "C", "D"] as const).map((ch) => {
                   const theme = CHOICE_THEMES[ch];
-                  const optText = currentQ?.options?.find((o) => o.id === ch)?.text;
+                  const optObj = currentQ?.options?.find((o) => o.id === ch);
+                  const optText = optObj?.text;
 
                   if (stacked) {
                     return (
@@ -1290,11 +1339,14 @@ function PlaySessionContent({ pin }: { pin: string }) {
                         <span className="w-9 h-9 rounded-xl bg-black/20 border border-white/20 flex items-center justify-center text-lg font-black shrink-0">
                           {ch}
                         </span>
-                        {optText && (
-                          <span className={`flex-1 min-w-0 break-words overflow-x-auto ${fontCls.option}`}>
-                            <MathText content={optText} />
-                          </span>
-                        )}
+                        <span className="flex-1 min-w-0">
+                          {optText && (
+                            <span className={`block break-words overflow-x-auto ${fontCls.option}`}>
+                              <MathText content={optText} />
+                            </span>
+                          )}
+                          <OptionFigure imageUrl={optObj?.imageUrl} optionId={ch} compact />
+                        </span>
                       </button>
                     );
                   }

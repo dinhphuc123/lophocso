@@ -25,9 +25,9 @@ import {
 } from "@/lib/roster";
 import { GAME_AVATARS, getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
-import { QuestionFigures } from "@/components/QuestionFigures";
+import { OptionFigure, QuestionFigures } from "@/components/QuestionFigures";
 import { launchConfetti, playSfx } from "@/lib/effects";
-import { useStudentFontSize } from "@/lib/student-typography";
+import { LEVEL_LABELS, questionTypeLabel, useStudentFontSize } from "@/lib/student-typography";
 
 function SoloGameContent({ examId }: { examId: string }) {
   const searchParams = useSearchParams();
@@ -614,7 +614,20 @@ function SoloGameContent({ examId }: { examId: string }) {
 
       <div className="max-w-xl mx-auto w-full my-auto py-6 space-y-4">
         <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 overflow-x-auto">
-          <div className={`font-semibold text-white break-words ${fontCls.question}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800 text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-black">
+                Câu {qIndex + 1}
+              </span>
+              {currentQ.level && (
+                <span className={`px-2 py-0.5 rounded-md border font-bold ${LEVEL_LABELS[currentQ.level]?.cls || "bg-amber-500/20 border-amber-400/50 text-amber-300"}`}>
+                  {LEVEL_LABELS[currentQ.level] ? `${currentQ.level} · ${LEVEL_LABELS[currentQ.level].label}` : currentQ.level}
+                </span>
+              )}
+            </div>
+            <span className="text-slate-400 font-semibold">{questionTypeLabel(currentQ.type)}</span>
+          </div>
+          <div className={`font-semibold text-white whitespace-pre-wrap break-words ${fontCls.question}`}>
             <MathText content={currentQ.text} />
           </div>
           <QuestionFigures
@@ -666,8 +679,13 @@ function SoloGameContent({ examId }: { examId: string }) {
                 <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white font-black flex items-center justify-center shrink-0">
                   {opt.id}
                 </span>
-                <span className={`font-semibold text-white flex-1 min-w-0 break-words overflow-x-auto ${fontCls.option}`}>
-                  <MathText content={opt.text} />
+                <span className="flex-1 min-w-0">
+                  {opt.text && (
+                    <span className={`block font-semibold text-white break-words overflow-x-auto ${fontCls.option}`}>
+                      <MathText content={opt.text} />
+                    </span>
+                  )}
+                  <OptionFigure imageUrl={opt.imageUrl} optionId={opt.id} compact />
                 </span>
               </button>
             ))}

@@ -124,14 +124,29 @@ const COMPLEX_LATEX_PATTERN =
  * longer text remain crisp and never clip.
  */
 export function shouldStackChoices(
-  options?: Array<{ id: string; text?: string }> | null
+  options?: Array<{ id: string; text?: string; imageUrl?: string }> | null
 ): boolean {
   if (!options || options.length === 0) return false;
   return options.some((opt) => {
+    if (opt.imageUrl) return true;
     const raw = (opt.text ?? "").trim();
     if (!raw) return false;
     if (COMPLEX_LATEX_PATTERN.test(raw)) return true;
     const stripped = raw.replace(/\$/g, "").replace(/\s+/g, " ");
     return stripped.length > 20;
   });
+}
+
+export const LEVEL_LABELS: Record<string, { label: string; cls: string }> = {
+  NB: { label: "Nhận biết", cls: "bg-emerald-500/20 border-emerald-400/50 text-emerald-300" },
+  TH: { label: "Thông hiểu", cls: "bg-sky-500/20 border-sky-400/50 text-sky-300" },
+  VD: { label: "Vận dụng", cls: "bg-amber-500/20 border-amber-400/50 text-amber-300" },
+  VDC: { label: "Vận dụng cao", cls: "bg-rose-500/20 border-rose-400/50 text-rose-300" },
+};
+
+export function questionTypeLabel(type?: string): string {
+  if (type === "true_false") return "Đúng / Sai 4 ý";
+  if (type === "short_answer") return "Trả lời ngắn";
+  if (type === "essay") return "Tự luận";
+  return "Trắc nghiệm A·B·C·D";
 }
