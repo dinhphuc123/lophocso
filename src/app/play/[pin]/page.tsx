@@ -32,6 +32,8 @@ import {
   FARM_CROP_TIERS,
   FARM_WEATHER_INFO,
   loadStudentXp,
+  RPG_CLASSES,
+  RpgClassId,
   SCARECROW_COST,
 } from "@/lib/game-levels";
 
@@ -536,6 +538,60 @@ function PlaySessionContent({ pin }: { pin: string }) {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* 3-Class RPG Role Selector in Lobby when mode === "arena" */}
+          {room.mode === "arena" && (
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-rose-500/40 space-y-2 max-w-sm mx-auto text-left">
+              <div className="text-xs font-black text-rose-300 text-center">
+                ⚔️ Chọn Hệ Nhập Vai Công Kích Boss:
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(["warrior", "mage", "healer"] as RpgClassId[]).map((cid) => {
+                  const role = RPG_CLASSES[cid];
+                  const active = (player.rpgClass || "warrior") === cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      onClick={async () => {
+                        triggerHaptic("tap");
+                        try {
+                          const res = await fetch(`/api/games/rooms/${pin}`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "join",
+                              playerId: player.id,
+                              playerSecret: playerSecret || undefined,
+                              playerName: player.name,
+                              avatar: player.avatar,
+                              rpgClass: cid,
+                            }),
+                          });
+                          const d = await res.json();
+                          if (d.success && d.player && d.room) {
+                            setPlayer(d.player);
+                            setRoom(d.room);
+                          }
+                        } catch {}
+                      }}
+                      className={`p-2 rounded-xl border-2 text-center transition cursor-pointer ${
+                        active
+                          ? `${role.cls} ring-2 ring-amber-300`
+                          : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-600"
+                      }`}
+                    >
+                      <div className="text-xl leading-none">{role.icon}</div>
+                      <div className="text-[11px] font-black mt-1">{role.name}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-amber-200 font-semibold text-center pt-0.5">
+                {RPG_CLASSES[player.rpgClass || "warrior"].desc}
               </div>
             </div>
           )}

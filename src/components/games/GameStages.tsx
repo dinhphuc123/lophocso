@@ -3,7 +3,7 @@
 import { Flame, Gift, Shield, Sparkles, Trophy, Zap } from "lucide-react";
 import { RoomView } from "@/lib/game-store";
 import { getAvatarInfo } from "@/lib/avatars";
-import { FARM_CROP_TIERS, FARM_WEATHER_INFO } from "@/lib/game-levels";
+import { FARM_CROP_TIERS, FARM_WEATHER_INFO, RPG_CLASSES } from "@/lib/game-levels";
 
 interface GameStageVisualizerProps {
   room: RoomView;
@@ -213,23 +213,46 @@ export function GameStageVisualizer({
 
   if (room.mode === "arena") {
     const hpPercent = Math.max(0, Math.round((room.bossHp / Math.max(1, room.maxBossHp)) * 100));
+    const enraged = hpPercent > 0 && hpPercent <= 40;
+    const warriors = players.filter((p) => (p.rpgClass || "warrior") === "warrior").length;
+    const mages = players.filter((p) => p.rpgClass === "mage").length;
+    const healers = players.filter((p) => p.rpgClass === "healer").length;
     return (
-      <div className="p-4 rounded-2xl bg-slate-900/95 border border-rose-500/40 space-y-2.5">
+      <div
+        className={`p-4 rounded-2xl border space-y-2.5 transition-all ${
+          enraged
+            ? "bg-gradient-to-r from-rose-950 via-red-950 to-amber-950/80 border-rose-500 shadow-lg shadow-rose-500/20"
+            : "bg-slate-900/95 border-rose-500/40"
+        }`}
+      >
         <div className="flex items-center gap-4">
-          <div className="text-4xl animate-bounce">{room.bossHp <= 0 ? "💀" : "🐲"}</div>
-          <div className="flex-1 space-y-1">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-rose-400 flex items-center gap-1.5 uppercase tracking-wider">
+          <div className={`text-4xl ${enraged ? "animate-ping" : "animate-bounce"}`}>
+            {room.bossHp <= 0 ? "💀" : enraged ? "🔥" : "🐲"}
+          </div>
+          <div className="flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+              <span className="text-rose-300 flex items-center gap-1.5 uppercase tracking-wider">
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span>RỒNG HẮC LONG (CẢ LỚP HỢP SỨC CÔNG KÍCH)</span>
+                <span>
+                  {enraged ? "🔥 RỒNG HẮC LONG CUỒNG NỘ!" : "RỒNG HẮC LONG · TỔ ĐỘI NHẬP VAI"}
+                </span>
               </span>
-              <span className="font-mono text-amber-300">
-                {room.bossHp} / {room.maxBossHp} HP ({hpPercent}%)
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-300">
+                  {RPG_CLASSES.warrior.icon} {warriors} · {RPG_CLASSES.mage.icon} {mages} · {RPG_CLASSES.healer.icon} {healers}
+                </span>
+                <span className="font-mono text-amber-300">
+                  {room.bossHp} / {room.maxBossHp} HP ({hpPercent}%)
+                </span>
+              </div>
             </div>
             <div className="h-4 w-full bg-slate-950 rounded-full overflow-hidden p-0.5 border border-slate-700">
               <div
-                className="h-full bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400 rounded-full transition-all duration-500"
+                className={`h-full rounded-full transition-all duration-500 ${
+                  enraged
+                    ? "bg-gradient-to-r from-red-600 via-rose-500 to-yellow-300"
+                    : "bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400"
+                }`}
                 style={{ width: `${hpPercent}%` }}
               />
             </div>
@@ -239,7 +262,7 @@ export function GameStageVisualizer({
     );
   }
 
-  // 4.5. BOMB DEFUSAL — Countdown Fuse & Survival Hearts
+  // 4.5. SURVIVAL ROYALE — Shrinking Zone & 3 Hearts + Medkit Heal
   if (room.mode === "bomb") {
     const alive = players.filter((p) => (p.lives ?? 3) > 0);
     const eliminated = players.filter((p) => (p.lives ?? 3) <= 0);
@@ -258,7 +281,7 @@ export function GameStageVisualizer({
           <div className="flex items-center gap-2.5 text-xs font-extrabold uppercase tracking-wider text-rose-300">
             <span className={`text-2xl ${danger ? "animate-ping" : "animate-bounce"}`}>💣</span>
             <span>
-              Sân Khấu Gỡ Bom Hẹn Giờ: {alive.length}/{players.length} chiến sĩ còn sống
+              Đảo Sinh Tồn · Vòng Bo Trí Tuệ: {alive.length}/{players.length} chiến binh trụ vững
             </span>
           </div>
           {eliminated.length > 0 && onRescueAll && (

@@ -1,7 +1,7 @@
 import { Exam, Question } from "./types";
 import { toPublicQuestion } from "./sanitize";
 import { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes } from "./core/game-engine";
-import type { CheerEmojiId, FarmWeatherKind, MatchStageInfo } from "./game-levels";
+import type { CheerEmojiId, FarmWeatherKind, MatchStageInfo, RpgClassId } from "./game-levels";
 
 export type PublicQuestion = ReturnType<typeof toPublicQuestion>;
 
@@ -95,6 +95,7 @@ export interface GamePlayer {
   name: string;
   avatar?: string;
   teamId?: TeamId;
+  rpgClass?: RpgClassId;
   baseXp?: number;
   score: number;
   streak: number;
@@ -162,6 +163,7 @@ export interface PlayerView
     | "name"
     | "avatar"
     | "teamId"
+    | "rpgClass"
     | "score"
     | "streak"
     | "comebackReady"
@@ -265,9 +267,10 @@ export const joinGameRoom = (
   studentStt?: number,
   teamId?: TeamId,
   existingSecret?: string,
-  baseXp?: number
+  baseXp?: number,
+  rpgClass?: RpgClassId
 ): Promise<{ player: GamePlayer; room: GameRoom }> =>
-  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret, baseXp);
+  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret, baseXp, rpgClass);
 
 export const verifyPlayerSecretInRoom = (
   pin: string,

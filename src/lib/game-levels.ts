@@ -101,6 +101,35 @@ export const CHEER_EMOJIS = [
 
 export type CheerEmojiId = (typeof CHEER_EMOJIS)[number]["id"];
 
+export type RpgClassId = "warrior" | "mage" | "healer";
+
+export const RPG_CLASSES: Record<
+  RpgClassId,
+  { id: RpgClassId; icon: string; name: string; desc: string; cls: string }
+> = {
+  warrior: {
+    id: "warrior",
+    icon: "⚔️",
+    name: "Kiếm Sĩ",
+    desc: "Chí mạng ×1.25 sát thương Boss khi chốt đáp án trong nửa đầu thời gian.",
+    cls: "border-rose-500 bg-rose-950/70 text-rose-200",
+  },
+  mage: {
+    id: "mage",
+    icon: "🧙",
+    name: "Pháp Sư",
+    desc: "Đạt Chuỗi ≥ 2 nổ phép trừ thẳng thêm 80 HP Boss & +20đ.",
+    cls: "border-purple-500 bg-purple-950/70 text-purple-200",
+  },
+  healer: {
+    id: "healer",
+    icon: "💚",
+    name: "Y Sư",
+    desc: "Mỗi câu đúng buff +30đ khích lệ cho đồng đội đang thấp điểm nhất.",
+    cls: "border-emerald-500 bg-emerald-950/70 text-emerald-200",
+  },
+};
+
 const STUDENT_XP_STORAGE_KEY = "lhs_student_xp_v1";
 
 /**

@@ -14,7 +14,7 @@ import {
   verifyPlayerSecretInRoom,
   viewRoom,
 } from "@/lib/game-store";
-import type { CheerEmojiId } from "@/lib/game-levels";
+import type { CheerEmojiId, RpgClassId } from "@/lib/game-levels";
 import { isTeacher, teacherOnly } from "@/lib/auth";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { loadMergedClasses } from "@/app/api/classes/route";
@@ -53,7 +53,7 @@ export async function POST(
       if (!rateLimit(`join:${pin}:${ip}`, 80, 60_000)) {
         return NextResponse.json({ success: false, error: "Tốc độ vào phòng quá nhanh, thử lại sau 1 phút" }, { status: 429 });
       }
-      const { playerName, avatar, playerId, playerSecret, studentStt, studentPin, className, teamId, baseXp } = body;
+      const { playerName, avatar, playerId, playerSecret, studentStt, studentPin, className, teamId, baseXp, rpgClass } = body;
 
       let resolvedName = typeof playerName === "string" ? playerName.trim().slice(0, 60) : "";
       let resolvedStt = typeof studentStt === "number" ? studentStt : undefined;
@@ -92,6 +92,10 @@ export async function POST(
         typeof teamId === "string" && ["team_1", "team_2", "team_3", "team_4"].includes(teamId)
           ? (teamId as TeamId)
           : undefined;
+      const safeRpgClass =
+        typeof rpgClass === "string" && ["warrior", "mage", "healer"].includes(rpgClass)
+          ? (rpgClass as RpgClassId)
+          : undefined;
       const res = await joinGameRoom(
         pin,
         resolvedName,
@@ -100,7 +104,8 @@ export async function POST(
         resolvedStt,
         safeTeamId,
         typeof playerSecret === "string" ? playerSecret : undefined,
-        typeof baseXp === "number" ? baseXp : undefined
+        typeof baseXp === "number" ? baseXp : undefined,
+        safeRpgClass
       );
       const roomView = viewRoom(res.room);
       const publicMe = roomView.players.find((p) => p.id === res.player.id) || res.player;

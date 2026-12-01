@@ -17,6 +17,7 @@ import {
   QrCode,
   Share2,
   Sprout,
+  Flame,
 } from "lucide-react";
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
@@ -30,6 +31,7 @@ const VALID_MODES: GameMode[] = [
   "mystery_box",
   "arena",
   "farm",
+  "bomb",
 ];
 
 function GamesContent() {
@@ -179,7 +181,7 @@ function GamesContent() {
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            4 sân khấu thi đấu đỉnh cao · Điện thoại PIN/QR · Quét thẻ Plickers 50 mã · 4 Tổ trên Tivi · Tự luyện 24/7.
+            6 sân khấu thi đấu đỉnh cao (Đua Xe · Chuông Vàng · Kho Báu · Nhập Vai Boss · Nông Trại · Đảo Sinh Tồn) · PIN/QR · Plickers · 4 Tổ Tivi.
           </p>
         </div>
       </div>
@@ -288,7 +290,7 @@ function GamesContent() {
                 />
               </label>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               <div
                 onClick={() => handleSelectMode("race")}
                 className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
@@ -379,7 +381,7 @@ function GamesContent() {
 
               <div
                 onClick={() => handleSelectMode("farm")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all sm:col-span-2 ${
+                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
                   selectedMode === "farm"
                     ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 shadow-sm"
                     : "border-border bg-card hover:border-emerald-300"
@@ -396,6 +398,28 @@ function GamesContent() {
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {GAME_CATALOG.farm.tagline}
+                </p>
+              </div>
+
+              <div
+                onClick={() => handleSelectMode("bomb")}
+                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                  selectedMode === "bomb"
+                    ? "border-orange-500 bg-orange-50/60 dark:bg-orange-950/30 shadow-sm"
+                    : "border-border bg-card hover:border-orange-300"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Flame className="w-6 h-6 text-orange-600" />
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-orange-600 text-white font-bold">
+                    {GAME_CATALOG.bomb.badge}
+                  </span>
+                </div>
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.bomb.icon} {GAME_CATALOG.bomb.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.bomb.tagline}
                 </p>
               </div>
             </div>

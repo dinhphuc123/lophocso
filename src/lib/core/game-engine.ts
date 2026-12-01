@@ -14,6 +14,7 @@ import {
   FARM_CROP_TIERS,
   FARM_WEATHER_INFO,
   FarmWeatherKind,
+  RpgClassId,
   SCARECROW_COST,
 } from "../game-levels";
 import type {
@@ -122,8 +123,35 @@ class ArenaModeStrategy extends BaseModeStrategy {
     room.bossHp = room.maxBossHp;
   }
 
-  onAnswer(room: GameRoom, _player: GamePlayer, _isCorrect: boolean, earnedScore: number): void {
-    room.bossHp = Math.max(0, room.bossHp - earnedScore);
+  onAnswer(room: GameRoom, player: GamePlayer, isCorrect: boolean, earnedScore: number): void {
+    let damage = earnedScore;
+    if (isCorrect) {
+      const role: RpgClassId = player.rpgClass || "warrior";
+      if (role === "warrior" && earnedScore >= 150) {
+        damage = Math.round(earnedScore * 1.25);
+        player.score += 25;
+      } else if (role === "mage" && player.streak >= 2) {
+        damage = earnedScore + 80;
+        player.score += 20;
+        room.lastEventBanner = `🧙 Pháp Sư ${player.name} nổ phép Chuỗi ×${player.streak} trừ thẳng ${damage} HP Boss!`;
+      } else if (role === "healer") {
+        player.score += 20;
+        const allies = Object.values(room.players)
+          .filter((p) => p.id !== player.id)
+          .sort((a, b) => a.score - b.score);
+        if (allies[0]) {
+          allies[0].score += 30;
+          allies[0].lastEventAt = Date.now();
+          room.lastEventBanner = `💚 Y Sư ${player.name} buff Khiên Ánh Sáng +30đ khích lệ ${allies[0].name}!`;
+        }
+      }
+    }
+    const prevPct = Math.round((room.bossHp / Math.max(1, room.maxBossHp)) * 100);
+    room.bossHp = Math.max(0, room.bossHp - damage);
+    const nextPct = Math.round((room.bossHp / Math.max(1, room.maxBossHp)) * 100);
+    if (prevPct > 40 && nextPct <= 40 && room.bossHp > 0) {
+      room.lastEventBanner = `🔥 RỒNG HẮC LONG BƯỚC VÀO PHA CUỒNG NỘ (${nextPct}% HP)! Cả lớp dồn lực kết liễu!`;
+    }
   }
 
   isEarlyGameOver(room: GameRoom): boolean {
@@ -142,10 +170,19 @@ class BombModeStrategy extends BaseModeStrategy {
     super("bomb", 30);
   }
 
+  onAnswer(room: GameRoom, player: GamePlayer, isCorrect: boolean): void {
+    if (isCorrect && player.streak > 0 && player.streak % 3 === 0 && player.lives < BOMB_LIVES) {
+      player.lives = Math.min(BOMB_LIVES, player.lives + 1);
+      room.lastEventBanner = `🩹 SINH TỒN! ${player.name} đạt Chuỗi ×${player.streak} nhặt Túi Cứu Thương hồi +1 Tim (${player.lives}❤️)!`;
+    }
+  }
+
   onReveal(_room: GameRoom, active: GamePlayer[], hasAnswered: (p: GamePlayer) => boolean): void {
+    const now = Date.now();
     for (const p of active) {
       if (!(hasAnswered(p) && p.lastAnswer?.isCorrect)) {
         p.lives = Math.max(0, p.lives - 1);
+        p.lastEventAt = now;
       }
     }
   }
@@ -375,11 +412,21 @@ export class GameRoomEngine {
   private resolveQuestionDurationSec(room: GameRoom, qIndex: number): number {
     if (room.pacingMode === "untimed") return 0;
     const q = room.questions[qIndex];
-    if (q && typeof q.timeLimitSec === "number") {
-      return q.timeLimitSec;
-    }
     const strategy = this.getStrategy(room.mode);
-    return q ? inferQuestionTimeSec({ type: q.type, level: q.level }) : strategy.timeLimitSec;
+    const baseSec =
+      q && typeof q.timeLimitSec === "number"
+        ? q.timeLimitSec
+        : q
+        ? inferQuestionTimeSec({ type: q.type, level: q.level })
+        : strategy.timeLimitSec;
+
+    // Survival Shrinking Safe Zone: Stage 2 shrinks timer to 85%, Stage 3 to 70%
+    if (room.mode === "bomb" && room.totalQuestions >= 3) {
+      const stage = computeMatchStage(qIndex, room.totalQuestions).stage;
+      if (stage === 3) return Math.max(12, Math.round(baseSec * 0.7));
+      if (stage === 2) return Math.max(15, Math.round(baseSec * 0.85));
+    }
+    return baseSec;
   }
 
   private async generatePin(): Promise<string> {
@@ -528,6 +575,7 @@ export class GameRoomEngine {
           name: p.name,
           avatar: p.avatar || "fox",
           teamId: p.teamId,
+          rpgClass: p.rpgClass,
           score: p.score,
           streak: p.streak,
           comebackReady: Boolean(p.comebackReady),
@@ -766,7 +814,8 @@ export class GameRoomEngine {
     studentStt?: number,
     teamId?: TeamId,
     existingSecret?: string,
-    baseXp?: number
+    baseXp?: number,
+    rpgClass?: RpgClassId
   ): Promise<{ player: GamePlayer; room: GameRoom }> {
     return this.withRoomLock(pin, async () => {
       const room = await this.getAdapter().get(pin);
@@ -774,6 +823,8 @@ export class GameRoomEngine {
 
       const validTeam: TeamId | undefined =
         teamId && TEAM_DEFS.some((t) => t.id === teamId) ? teamId : undefined;
+      const validRpg: RpgClassId | undefined =
+        rpgClass && ["warrior", "mage", "healer"].includes(rpgClass) ? rpgClass : undefined;
       const safeBaseXp =
         typeof baseXp === "number" && Number.isFinite(baseXp) && baseXp >= 0
           ? Math.min(250_000, Math.floor(baseXp))
@@ -788,7 +839,9 @@ export class GameRoomEngine {
           if (avatar) p.avatar = avatar;
           if (typeof studentStt === "number") p.studentStt = studentStt;
           if (validTeam) p.teamId = validTeam;
+          if (validRpg) p.rpgClass = validRpg;
           if (typeof safeBaseXp === "number") p.baseXp = safeBaseXp;
+          p.lastEventAt = Date.now();
           if (playerName.trim()) p.name = playerName.trim().slice(0, 40);
           await this.notify(room);
           return { player: p, room };
@@ -808,7 +861,9 @@ export class GameRoomEngine {
           if (!byStt.secret) byStt.secret = crypto.randomUUID();
           if (avatar) byStt.avatar = avatar;
           if (validTeam) byStt.teamId = validTeam;
+          if (validRpg) byStt.rpgClass = validRpg;
           if (typeof safeBaseXp === "number") byStt.baseXp = safeBaseXp;
+          byStt.lastEventAt = Date.now();
           await this.notify(room);
           return { player: byStt, room };
         }
@@ -831,6 +886,11 @@ export class GameRoomEngine {
       const defaultTeam: TeamId | undefined = room.teamMode
         ? validTeam || TEAM_DEFS[Object.keys(room.players).length % TEAM_DEFS.length].id
         : undefined;
+      const rpgPool: RpgClassId[] = ["warrior", "mage", "healer"];
+      const defaultRpg: RpgClassId | undefined =
+        room.mode === "arena"
+          ? validRpg || rpgPool[Object.keys(room.players).length % rpgPool.length]
+          : undefined;
 
       const player: GamePlayer = {
         id,
@@ -839,6 +899,7 @@ export class GameRoomEngine {
         name,
         avatar: avatar || "fox",
         teamId: defaultTeam,
+        rpgClass: defaultRpg,
         baseXp: safeBaseXp ?? 0,
         score: 0,
         streak: 0,
@@ -958,6 +1019,7 @@ export class GameRoomEngine {
         player.doubleNext = false;
       }
       player.score += earnedScore;
+      player.lastEventAt = Date.now();
       strategy.onAnswer?.(room, player, isCorrect, earnedScore);
       player.lastAnswer = { questionIndex: effectiveIndex, answer, isCorrect, earnedScore };
 
@@ -1094,6 +1156,8 @@ export class GameRoomEngine {
       }
 
       room.lastEventBanner = banner;
+      player.lastEventAt = Date.now();
+      if (victim) victim.lastEventAt = Date.now();
       await this.notify(room);
       return { item: box, banner, room };
     });
@@ -1169,6 +1233,8 @@ export class GameRoomEngine {
       }
 
       room.lastEventBanner = banner;
+      player.lastEventAt = Date.now();
+      if (topOpponent) topOpponent.lastEventAt = Date.now();
       await this.notify(room);
       return { kind, banner, room };
     });
@@ -1198,6 +1264,7 @@ export class GameRoomEngine {
       player.score += earnedScore;
       player.cropStage = 0;
       player.harvestedCount = (player.harvestedCount ?? 0) + 1;
+      player.lastEventAt = Date.now();
 
       const banner =
         weatherBonus > 1
@@ -1230,6 +1297,7 @@ export class GameRoomEngine {
 
       player.score -= SCARECROW_COST;
       player.hasScarecrow = true;
+      player.lastEventAt = Date.now();
       const banner = `🎎 ${player.name} vừa dựng Bù Nhìn Bảo Vệ nông sản trước Bão Châu Chấu!`;
       room.lastEventBanner = banner;
       await this.notify(room);

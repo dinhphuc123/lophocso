@@ -34,18 +34,23 @@ export function mergeRooms(cur: GameRoom | undefined, incoming: GameRoom): GameR
     const incQ = incP.lastAnswer?.questionIndex ?? -1;
     const curAnsweredCount = curP.answeredCount ?? 0;
     const incAnsweredCount = incP.answeredCount ?? 0;
-    const newer = incQ > curQ || (incQ === curQ && incAnsweredCount >= curAnsweredCount) ? incP : curP;
+    const curEv = curP.lastEventAt ?? 0;
+    const incEv = incP.lastEventAt ?? 0;
+    const incIsNewer =
+      incEv > curEv ||
+      (incEv === curEv && (incQ > curQ || (incQ === curQ && incAnsweredCount >= curAnsweredCount)));
+    const newer = incIsNewer ? incP : curP;
     mergedPlayers[pid] = {
       ...newer,
-      score: incP.lastEventAt && (!curP.lastEventAt || incP.lastEventAt >= curP.lastEventAt)
-        ? incP.score
-        : Math.max(curP.score ?? 0, incP.score ?? 0),
+      score: incEv !== curEv ? newer.score : Math.max(curP.score ?? 0, incP.score ?? 0),
       correctCount: Math.max(curP.correctCount ?? 0, incP.correctCount ?? 0),
       answeredCount: Math.max(curAnsweredCount, incAnsweredCount),
       crops: Math.max(curP.crops ?? 0, incP.crops ?? 0),
       lives:
         incoming.lastRescuedAt && (!cur.lastRescuedAt || incoming.lastRescuedAt > cur.lastRescuedAt)
           ? incP.lives
+          : incEv !== curEv
+          ? newer.lives
           : Math.min(curP.lives ?? 3, incP.lives ?? 3),
     };
   }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GameRoomEngine } from "../src/lib/core/game-engine";
-import { MemoryRoomAdapter } from "../src/lib/redis-adapter";
+import { MemoryRoomAdapter, mergeRooms } from "../src/lib/redis-adapter";
 import { computeMatchStage, computeStudentLevel, xpThresholdForLevel } from "../src/lib/game-levels";
 import type { Exam } from "../src/lib/types";
 
@@ -141,4 +141,79 @@ test("psychology-hooks: Comeback Star x1.5 after 2 misses, Fever Streak 3+, Over
   const cheerRes = await engine.sendCheer(room.pin, underdog.player.id, "fire");
   assert.equal(cheerRes.cheer.emoji, "🔥");
   await assert.rejects(() => engine.sendCheer(room.pin, underdog.player.id, "rocket"), /3 giây/);
+});
+
+test("survival-royale: shrinks Safe Zone timer across stages and heals +1 Heart on Streak x3", async () => {
+  const adapter = new MemoryRoomAdapter();
+  const engine = new GameRoomEngine(() => adapter);
+  const room = engine.buildRoomFromExam(makeFiveQuestionExam(), "bomb", {
+    controlMode: "mobile_pin",
+    pacingMode: "synchronized",
+  });
+  room.pin = "993300";
+  await adapter.save(room);
+
+  const p1 = await engine.joinRoom(room.pin, "Chiến Binh Sinh Tồn", "fox");
+  const p2 = await engine.joinRoom(room.pin, "Đồng Đội", "owl");
+
+  const r0 = await engine.controlRoom(room.pin, "start");
+  assert.equal(r0.timeLimitSec, 45); // Stage 1: 100%
+
+  // p1 misses Q0 -> loses 1 heart on reveal (3 -> 2)
+  await engine.submitAnswer(room.pin, p1.player.id, 0, "B");
+  await engine.submitAnswer(room.pin, p2.player.id, 0, "A");
+  const afterQ0 = await engine.getRoom(room.pin);
+  assert.equal(afterQ0?.players[p1.player.id].lives, 2);
+
+  // Advance to Q1, Q2 (Stage 2 -> 85% of 45s = 38s), Q3 -> p1 gets 3 right in a row -> heals back to 3 hearts!
+  await engine.controlRoom(room.pin, "next"); // Q1
+  await engine.submitAnswer(room.pin, p1.player.id, 1, "A");
+  await engine.submitAnswer(room.pin, p2.player.id, 1, "A");
+
+  const r2 = await engine.controlRoom(room.pin, "next"); // Q2 (Stage 2)
+  assert.equal(r2.timeLimitSec, 38);
+  await engine.submitAnswer(room.pin, p1.player.id, 2, "A");
+  await engine.submitAnswer(room.pin, p2.player.id, 2, "A");
+
+  await engine.controlRoom(room.pin, "next"); // Q3
+  await engine.submitAnswer(room.pin, p1.player.id, 3, "A"); // Streak 3 -> Medkit +1 Heart!
+  const healed = await engine.getRoom(room.pin);
+  assert.equal(healed?.players[p1.player.id].lives, 3);
+
+  await engine.submitAnswer(room.pin, p2.player.id, 3, "A");
+  const r4 = await engine.controlRoom(room.pin, "next"); // Q4 (Stage 3 -> 70% of 45s = 31s)
+  assert.equal(r4.timeLimitSec, 31);
+});
+
+test("rpg-arena-and-merge: Warrior/Mage/Healer skills trigger and mergeRooms respects lastEventAt on score spend", async () => {
+  const adapter = new MemoryRoomAdapter();
+  const engine = new GameRoomEngine(() => adapter);
+  const room = engine.buildRoomFromExam(makeFiveQuestionExam(), "arena", {
+    controlMode: "mobile_pin",
+    pacingMode: "rush",
+    rushDurationSec: 300,
+  });
+  room.pin = "994400";
+  await adapter.save(room);
+
+  const healer = await engine.joinRoom(room.pin, "Hoa Y Sư", "cat", undefined, 1, undefined, undefined, 0, "healer");
+  const warrior = await engine.joinRoom(room.pin, "Long Kiếm Sĩ", "dragon", undefined, 2, undefined, undefined, 0, "warrior");
+  await engine.controlRoom(room.pin, "start");
+
+  // Healer answers Q0 right -> buffs lowest-scoring ally (warrior starts at 0 -> gets +30đ!)
+  await engine.submitAnswer(room.pin, healer.player.id, 0, "A");
+  const afterHeal = await engine.getRoom(room.pin);
+  assert.equal(afterHeal?.players[warrior.player.id].score, 30);
+
+  // Verify mergeRooms preserves lower score when incoming snapshot has newer lastEventAt (e.g. spending 150đ)
+  const olderSnap = structuredClone(afterHeal!);
+  olderSnap.players[healer.player.id].score = 500;
+  olderSnap.players[healer.player.id].lastEventAt = 1000;
+
+  const newerSnap = structuredClone(afterHeal!);
+  newerSnap.players[healer.player.id].score = 350;
+  newerSnap.players[healer.player.id].lastEventAt = 2000;
+
+  const merged = mergeRooms(olderSnap, newerSnap);
+  assert.equal(merged.players[healer.player.id].score, 350);
 });

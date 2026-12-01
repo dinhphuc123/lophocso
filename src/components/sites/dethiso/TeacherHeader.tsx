@@ -17,11 +17,14 @@ function getInitialGreeting(): string {
 }
 
 export function TeacherHeader({ onOpenSidebar }: TeacherHeaderProps) {
-  const [greeting] = useState(getInitialGreeting);
+  const [greeting, setGreeting] = useState("Xin chào, Thầy/Cô");
   const [teacherName, setTeacherName] = useState("Giáo viên");
   const [school, setSchool] = useState("Lớp Học Số · lophocso.edu.vn");
 
   useEffect(() => {
+    // Client-only local timezone greeting avoids UTC/VN SSR hydration #418 mismatch
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setGreeting(getInitialGreeting());
     fetch("/api/teacher/profile")
       .then((r) => r.json())
       .then((data) => {
