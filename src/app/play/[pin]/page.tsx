@@ -24,6 +24,7 @@ import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { QuestionFigures } from "@/components/QuestionFigures";
 import { useStudentFontSize, shouldStackChoices } from "@/lib/student-typography";
+import { getGameCatalogItem, POWERUP_INFO } from "@/lib/game-catalog";
 
 const CHOICE_THEMES: Record<string, { bg: string }> = {
   A: { bg: "bg-red-600 active:bg-red-700 shadow-red-600/30" },
@@ -35,6 +36,7 @@ const CHOICE_THEMES: Record<string, { bg: string }> = {
 function PlaySessionContent({ pin }: { pin: string }) {
   const searchParams = useSearchParams();
   const { classes: fontCls, cycleFont } = useStudentFontSize();
+  const [spectatorPick, setSpectatorPick] = useState<string | null>(null);
   const initialName = searchParams.get("name") || "";
   const initialAvatar = searchParams.get("avatar") || "fox";
   const initialStt = searchParams.get("stt") ? Number(searchParams.get("stt")) : undefined;
@@ -444,10 +446,30 @@ function PlaySessionContent({ pin }: { pin: string }) {
               </div>
             </div>
           )}
+
+          {/* Student Lobby How-To-Play Card */}
+          {(() => {
+            const info = getGameCatalogItem(room.mode);
+            return (
+              <div className="p-4 rounded-2xl bg-slate-900/90 border border-indigo-500/40 text-left space-y-2 max-w-sm mx-auto">
+                <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                  <span>📖 Cách chơi: {info.icon} {info.shortName}</span>
+                </div>
+                <ol className="space-y-1 text-xs text-slate-200 list-decimal list-inside leading-relaxed">
+                  {info.howToPlay.map((step, i) => (
+                    <li key={i}>{step}</li>
+                  ))}
+                </ol>
+                <div className="text-[11px] font-semibold text-indigo-300 pt-1">
+                  💡 {info.proTip}
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="text-[11px] text-indigo-400/80">
-          Lớp Học Số · Trải nghiệm Đấu trường Kahoot
+          Lớp Học Số · Đấu trường Toán THPT tương tác
         </div>
       </div>
     );
@@ -667,6 +689,39 @@ function PlaySessionContent({ pin }: { pin: string }) {
             Điểm tích lũy: {player.score} điểm
           </div>
 
+          {/* Spectator Practice Mode while waiting for Phao Cứu Trợ */}
+          {currentQ && currentQ.type === "multiple_choice" && (
+            <div className="p-3.5 rounded-2xl bg-slate-900/95 border border-indigo-500/40 text-left space-y-2.5 max-w-sm mx-auto">
+              <div className="text-[11px] font-black text-indigo-300 uppercase tracking-wider">
+                👀 Khán giả Luyện tập (Chờ Phao Cứu Trợ)
+              </div>
+              <div className={`text-white font-medium break-words overflow-x-auto ${fontCls.option}`}>
+                <MathText content={currentQ.text} />
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {(["A", "B", "C", "D"] as const).map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setSpectatorPick(`${room.currentQuestionIndex}:${ch}`)}
+                    className={`py-2 rounded-xl font-black text-sm border transition cursor-pointer ${
+                      spectatorPick === `${room.currentQuestionIndex}:${ch}`
+                        ? "bg-amber-500 border-amber-300 text-slate-950"
+                        : "bg-slate-950 border-slate-700 text-slate-200 hover:border-indigo-400"
+                    }`}
+                  >
+                    {ch}
+                  </button>
+                ))}
+              </div>
+              {spectatorPick?.startsWith(`${room.currentQuestionIndex}:`) && (
+                <div className="text-[11px] text-amber-300 font-semibold">
+                  Em dự đoán đáp án <strong>{spectatorPick.split(":")[1]}</strong> — cùng xem đáp án trên Tivi nhé!
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Live leaderboard for spectators */}
           <div className="mt-4 max-w-xs mx-auto space-y-1.5 max-h-48 overflow-y-auto">
             {room.players
@@ -735,10 +790,17 @@ function PlaySessionContent({ pin }: { pin: string }) {
         <button
           type="button"
           onClick={handleActivatePowerUp}
-          className={`w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r ${POWERUP_META[player.powerUp].cls} font-black text-xs uppercase tracking-wider shadow-lg animate-pulse cursor-pointer flex items-center justify-center gap-2`}
+          className={`w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r ${POWERUP_META[player.powerUp].cls} font-black text-xs shadow-lg animate-pulse cursor-pointer flex flex-col items-center justify-center gap-0.5`}
         >
-          <Sparkles className="w-4 h-4" />
-          <span>{POWERUP_META[player.powerUp].label} (Bấm dùng ngay!)</span>
+          <span className="flex items-center gap-1.5 uppercase tracking-wider">
+            <Sparkles className="w-4 h-4" />
+            <span>{POWERUP_META[player.powerUp].label} (Bấm dùng ngay!)</span>
+          </span>
+          {POWERUP_INFO[player.powerUp] && (
+            <span className="text-[11px] font-semibold opacity-90 normal-case">
+              {POWERUP_INFO[player.powerUp].desc}
+            </span>
+          )}
         </button>
       )}
 

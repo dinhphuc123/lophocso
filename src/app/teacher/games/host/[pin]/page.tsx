@@ -35,6 +35,7 @@ import { MathText } from "@/components/MathText";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { playSfx, launchConfetti, setSoundMuted, playLobbyBgm, playCountdownBgm, stopBgm } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
+import { getGameCatalogItem } from "@/lib/game-catalog";
 
 const CHOICE_THEMES: Record<string, { bg: string; bar: string }> = {
   A: { bg: "bg-red-600 hover:bg-red-700 border-red-500", bar: "bg-red-500" },
@@ -735,6 +736,36 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             )}
           </div>
         </div>
+
+        {/* Lobby How-To-Play Banner for the whole class on TV */}
+        {(() => {
+          const info = getGameCatalogItem(room.mode);
+          return (
+            <div className="max-w-4xl mx-auto w-full p-4 rounded-2xl bg-slate-900/90 border border-indigo-500/40 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs sm:text-sm font-black text-amber-300 uppercase tracking-wider">
+                  📖 Luật chơi nhanh: {info.icon} {info.name}
+                </div>
+                <span className="text-[11px] text-indigo-200 font-semibold">
+                  💡 {info.proTip}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {info.howToPlay.map((step, i) => (
+                  <div
+                    key={i}
+                    className="px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-200 leading-relaxed flex items-start gap-2"
+                  >
+                    <span className="w-5 h-5 rounded-full bg-indigo-600 text-white font-black text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                      {i + 1}
+                    </span>
+                    <span>{step}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Footer Actions */}
         <div className="flex items-center justify-between border-t border-slate-800 pt-4">

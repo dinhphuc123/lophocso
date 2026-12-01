@@ -21,6 +21,7 @@ import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
 import { CYBER_GATES_PACKS } from "@/lib/cyber-gates-presets";
 import { inferQuestionTimeSec } from "@/lib/question-timer";
+import { GAME_CATALOG, getGameCatalogItem } from "@/lib/game-catalog";
 
 const VALID_MODES: GameMode[] = [
   "golden_bell",
@@ -296,13 +297,15 @@ function GamesContent() {
               >
                 <div className="flex items-center justify-between">
                   <Gauge className="w-6 h-6 text-blue-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-blue-600 text-white font-bold">
-                    TỐC ĐỘ F1
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-600 text-white font-bold">
+                    {GAME_CATALOG.race.badge}
                   </span>
                 </div>
-                <div className="font-bold text-sm text-foreground">🏎️ Đường Đua Đại Lộ F1</div>
-                <p className="text-xs text-muted-foreground">
-                  Đường đua 6 làn xe F1 trực tiếp trên Tivi. Chuỗi đúng liên tiếp kích hoạt lửa Nitro tăng tốc vượt mặt.
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.race.icon} {GAME_CATALOG.race.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.race.tagline}
                 </p>
               </div>
 
@@ -316,13 +319,15 @@ function GamesContent() {
               >
                 <div className="flex items-center justify-between">
                   <Bell className="w-6 h-6 text-amber-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-600 text-white font-bold">
-                    CÓ PHAO CỨU TRỢ
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold">
+                    {GAME_CATALOG.golden_bell.badge}
                   </span>
                 </div>
-                <div className="font-bold text-sm text-foreground">🔔 Rung Chuông Vàng (50 Ghế)</div>
-                <p className="text-xs text-muted-foreground">
-                  Sàn đấu 50 ghế theo STT lớp. Trả lời sai rời sàn, thầy/cô có nút tung Phao Cứu Trợ hồi sinh cả lớp!
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.golden_bell.icon} {GAME_CATALOG.golden_bell.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.golden_bell.tagline}
                 </p>
               </div>
 
@@ -336,13 +341,15 @@ function GamesContent() {
               >
                 <div className="flex items-center justify-between">
                   <Gift className="w-6 h-6 text-purple-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-purple-600 text-white font-bold">
-                    BAMBOOZLE
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-600 text-white font-bold">
+                    {GAME_CATALOG.mystery_box.badge}
                   </span>
                 </div>
-                <div className="font-bold text-sm text-foreground">🎁 Chiếc Hộp Bí Ẩn (Mystery Box)</div>
-                <p className="text-xs text-muted-foreground">
-                  Làm đúng câu Toán được mở 1 trong 16 hộp trên điện thoại: +300đ, Nhân đôi, Cướp 25% điểm, Hoán đổi Top 1 hoặc Khiên!
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.mystery_box.icon} {GAME_CATALOG.mystery_box.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.mystery_box.tagline}
                 </p>
               </div>
 
@@ -356,16 +363,42 @@ function GamesContent() {
               >
                 <div className="flex items-center justify-between">
                   <Swords className="w-6 h-6 text-rose-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-rose-600 text-white font-bold">
-                    HIỆP LỰC CẢ LỚP
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">
+                    {GAME_CATALOG.arena.badge}
                   </span>
                 </div>
-                <div className="font-bold text-sm text-foreground">⚔️ Đấu Trường Hiệp Lực Hạ Boss</div>
-                <p className="text-xs text-muted-foreground">
-                  Cả lớp hợp lực công kích Rồng Hắc Long. Trả lời đúng trừ máu Boss theo tốc độ &amp; chuỗi Combo.
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.arena.icon} {GAME_CATALOG.arena.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.arena.tagline}
                 </p>
               </div>
             </div>
+
+            {/* Selected Game How-To-Play Preview */}
+            {(() => {
+              const info = getGameCatalogItem(selectedMode);
+              return (
+                <div className="p-4 sm:p-5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/60 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs sm:text-sm font-extrabold text-blue-900 dark:text-blue-200">
+                      📖 Hướng dẫn cách chơi: {info.icon} {info.name}
+                    </div>
+                  </div>
+                  <ol className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-decimal list-inside">
+                    {info.howToPlay.map((step, i) => (
+                      <li key={i} className="leading-relaxed">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="text-xs font-semibold text-blue-700 dark:text-blue-300 pt-1">
+                    💡 Mẹo chơi: {info.proTip}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* 3. Select Exam & Target Class */}
