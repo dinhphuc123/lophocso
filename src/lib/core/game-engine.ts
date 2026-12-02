@@ -14,8 +14,11 @@ import {
   FARM_CROP_TIERS,
   FARM_WEATHER_INFO,
   FarmWeatherKind,
+  GOLD_MINE_VEINS,
   RpgClassId,
   SCARECROW_COST,
+  TOWER_TIERS,
+  TowerKind,
 } from "../game-levels";
 import type {
   BonusAwardSummary,
@@ -284,6 +287,82 @@ class FarmModeStrategy extends BaseModeStrategy {
   }
 }
 
+class TowerDefenseModeStrategy extends BaseModeStrategy {
+  constructor() {
+    super("tower_defense", 45, 90, 60, 15, false);
+  }
+
+  onStart(room: GameRoom): void {
+    room.maxFortressHp = 1000;
+    room.fortressHp = 1000;
+    room.waveNumber = 1;
+  }
+
+  onAnswer(room: GameRoom, player: GamePlayer, isCorrect: boolean, earnedScore: number): void {
+    if (isCorrect) {
+      const nextTier = Math.min(4, (player.towerTier ?? 0) + 1) as 0 | 1 | 2 | 3 | 4;
+      player.towerTier = nextTier;
+      const kind: TowerKind = player.towerKind || "ice";
+      let bonus = nextTier * 25;
+      if (kind === "fire") bonus += 25;
+      if (kind === "lightning" && earnedScore >= 150) bonus += 35;
+      player.score += bonus;
+      if (nextTier >= 3) {
+        room.lastEventBanner = `🏰 ${player.name} hợp nhất thành công ${TOWER_TIERS[nextTier].icon} ${TOWER_TIERS[nextTier].name}!`;
+      }
+    } else if (room.pacingMode === "rush") {
+      const iceCount = Object.values(room.players).filter(
+        (p) => (p.towerKind || "ice") === "ice" && (p.towerTier ?? 0) >= 1
+      ).length;
+      const mult = 1 - Math.min(0.6, iceCount * 0.2);
+      const leak = Math.max(8, Math.round(25 * mult));
+      room.fortressHp = Math.max(0, (room.fortressHp ?? 1000) - leak);
+    }
+  }
+
+  onReveal(room: GameRoom, active: GamePlayer[], hasAnswered: (p: GamePlayer) => boolean): void {
+    if (active.length === 0) return;
+    const leaked = active.filter((p) => !(hasAnswered(p) && p.lastAnswer?.isCorrect)).length;
+    const iceTowers = active.filter(
+      (p) => (p.towerKind || "ice") === "ice" && (p.towerTier ?? 0) >= 1
+    ).length;
+    const chillReduction = Math.min(0.6, iceTowers * 0.25);
+    const rawDmg = Math.round((leaked / active.length) * 260);
+    const waveDmg = Math.round(rawDmg * (1 - chillReduction));
+    room.fortressHp = Math.max(0, (room.fortressHp ?? 1000) - waveDmg);
+    const wave = room.waveNumber ?? 1;
+    room.waveNumber = wave + 1;
+
+    if (waveDmg === 0) {
+      room.lastEventBanner = `🛡️ PHÒNG THỦ HOÀN HẢO Đợt #${wave}! Không một con quái nào chạm được Cổng Thành!`;
+    } else {
+      room.lastEventBanner = `⚔️ Đợt Quái #${wave}: Thành mất -${waveDmg} HP${
+        iceTowers > 0 ? ` (❄️ ${iceTowers} Tháp Băng đã giảm ${Math.round(chillReduction * 100)}% sát thương!)` : ""
+      } · Còn ${room.fortressHp}/1000 HP`;
+    }
+  }
+
+  isEarlyGameOver(room: GameRoom): boolean {
+    return (room.fortressHp ?? 1000) <= 0;
+  }
+
+  resolveWinner(room: GameRoom): "class" | "boss" {
+    return (room.fortressHp ?? 1000) > 0 ? "class" : "boss";
+  }
+}
+
+class GoldMinerModeStrategy extends BaseModeStrategy {
+  constructor() {
+    super("gold_miner", 45, 80, 50, 10, false);
+  }
+
+  onAnswer(_room: GameRoom, player: GamePlayer, isCorrect: boolean): void {
+    if (isCorrect) {
+      player.pendingHooks = (player.pendingHooks ?? 0) + 1;
+    }
+  }
+}
+
 export const GAME_MODE_STRATEGIES: Record<GameMode, GameModeStrategy> = {
   arena: new ArenaModeStrategy(),
   bomb: new BombModeStrategy(),
@@ -292,6 +371,8 @@ export const GAME_MODE_STRATEGIES: Record<GameMode, GameModeStrategy> = {
   mystery_box: new MysteryBoxModeStrategy(),
   cyber_gates: new CyberGatesModeStrategy(),
   farm: new FarmModeStrategy(),
+  tower_defense: new TowerDefenseModeStrategy(),
+  gold_miner: new GoldMinerModeStrategy(),
 };
 
 declare global {
@@ -576,6 +657,10 @@ export class GameRoomEngine {
           avatar: p.avatar || "fox",
           teamId: p.teamId,
           rpgClass: p.rpgClass,
+          towerKind: p.towerKind,
+          towerTier: p.towerTier ?? 0,
+          pendingHooks: p.pendingHooks ?? 0,
+          minedCount: p.minedCount ?? 0,
           score: p.score,
           streak: p.streak,
           comebackReady: Boolean(p.comebackReady),
@@ -788,6 +873,9 @@ export class GameRoomEngine {
       })),
       lastEventBanner: room.lastEventBanner,
       farmWeather: room.farmWeather,
+      fortressHp: room.fortressHp,
+      maxFortressHp: room.maxFortressHp,
+      waveNumber: room.waveNumber,
       stageLevel,
       recentCheers,
       farmCrops: players.reduce((a, p) => a + p.crops, 0),
@@ -815,7 +903,8 @@ export class GameRoomEngine {
     teamId?: TeamId,
     existingSecret?: string,
     baseXp?: number,
-    rpgClass?: RpgClassId
+    rpgClass?: RpgClassId,
+    towerKind?: TowerKind
   ): Promise<{ player: GamePlayer; room: GameRoom }> {
     return this.withRoomLock(pin, async () => {
       const room = await this.getAdapter().get(pin);
@@ -825,6 +914,8 @@ export class GameRoomEngine {
         teamId && TEAM_DEFS.some((t) => t.id === teamId) ? teamId : undefined;
       const validRpg: RpgClassId | undefined =
         rpgClass && ["warrior", "mage", "healer"].includes(rpgClass) ? rpgClass : undefined;
+      const validTower: TowerKind | undefined =
+        towerKind && ["ice", "fire", "lightning"].includes(towerKind) ? towerKind : undefined;
       const safeBaseXp =
         typeof baseXp === "number" && Number.isFinite(baseXp) && baseXp >= 0
           ? Math.min(250_000, Math.floor(baseXp))
@@ -840,6 +931,7 @@ export class GameRoomEngine {
           if (typeof studentStt === "number") p.studentStt = studentStt;
           if (validTeam) p.teamId = validTeam;
           if (validRpg) p.rpgClass = validRpg;
+          if (validTower) p.towerKind = validTower;
           if (typeof safeBaseXp === "number") p.baseXp = safeBaseXp;
           p.lastEventAt = Date.now();
           if (playerName.trim()) p.name = playerName.trim().slice(0, 40);
@@ -862,6 +954,7 @@ export class GameRoomEngine {
           if (avatar) byStt.avatar = avatar;
           if (validTeam) byStt.teamId = validTeam;
           if (validRpg) byStt.rpgClass = validRpg;
+          if (validTower) byStt.towerKind = validTower;
           if (typeof safeBaseXp === "number") byStt.baseXp = safeBaseXp;
           byStt.lastEventAt = Date.now();
           await this.notify(room);
@@ -891,6 +984,11 @@ export class GameRoomEngine {
         room.mode === "arena"
           ? validRpg || rpgPool[Object.keys(room.players).length % rpgPool.length]
           : undefined;
+      const towerPool: TowerKind[] = ["ice", "fire", "lightning"];
+      const defaultTower: TowerKind | undefined =
+        room.mode === "tower_defense"
+          ? validTower || towerPool[Object.keys(room.players).length % towerPool.length]
+          : undefined;
 
       const player: GamePlayer = {
         id,
@@ -900,6 +998,10 @@ export class GameRoomEngine {
         avatar: avatar || "fox",
         teamId: defaultTeam,
         rpgClass: defaultRpg,
+        towerKind: defaultTower,
+        towerTier: 0,
+        pendingHooks: 0,
+        minedCount: 0,
         baseXp: safeBaseXp ?? 0,
         score: 0,
         streak: 0,
@@ -1302,6 +1404,51 @@ export class GameRoomEngine {
       room.lastEventBanner = banner;
       await this.notify(room);
       return { banner, room };
+    });
+  }
+
+  /** Gold Miner Claw Reel: awards points for the hooked ore vein (0..4) */
+  async reelGoldMine(
+    pin: string,
+    playerId: string,
+    slotIndex: number
+  ): Promise<{ slot: number; earnedScore: number; veinName: string; veinIcon: string; banner: string; room: GameRoom }> {
+    return this.withRoomLock(pin, async () => {
+      const room = await this.getAdapter().get(pin);
+      if (!room) throw new Error("Phòng không tồn tại");
+      if (room.mode !== "gold_miner") throw new Error("Chỉ thả móc câu trong chế độ Đào Vàng Tri Thức");
+      const player = room.players[playerId];
+      if (!player) throw new Error("Không tìm thấy người chơi");
+
+      if (room.controlMode !== "tv_teams" && (player.pendingHooks ?? 0) <= 0) {
+        throw new Error("Em cần trả lời đúng câu Toán để nhận lượt Thả Ngoạm!");
+      }
+
+      const safeSlot = Math.min(4, Math.max(0, Math.floor(Number(slotIndex) || 0))) as 0 | 1 | 2 | 3 | 4;
+      const vein = GOLD_MINE_VEINS[safeSlot];
+      const mysteryPool = [180, 350, 450];
+      const earnedScore = vein.isMystery
+        ? mysteryPool[((player.minedCount ?? 0) + room.currentQuestionIndex) % mysteryPool.length]
+        : vein.basePoints;
+
+      if ((player.pendingHooks ?? 0) > 0) {
+        player.pendingHooks = (player.pendingHooks ?? 0) - 1;
+      }
+      player.minedCount = (player.minedCount ?? 0) + 1;
+      player.score += earnedScore;
+      player.lastEventAt = Date.now();
+
+      const banner = `⛏️ ${player.name} thả móc gắp trúng ${vein.icon} ${vein.name} (+${earnedScore}đ)!`;
+      room.lastEventBanner = banner;
+      await this.notify(room);
+      return {
+        slot: safeSlot,
+        earnedScore,
+        veinName: vein.name,
+        veinIcon: vein.icon,
+        banner,
+        room,
+      };
     });
   }
 

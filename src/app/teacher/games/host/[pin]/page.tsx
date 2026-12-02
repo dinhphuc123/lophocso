@@ -439,6 +439,27 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
     } catch {}
   };
 
+  const handleHostReelGold = async (slotIndex: number) => {
+    if (!room || !room.players.length) return;
+    const miner = room.players.find((p) => (p.pendingHooks ?? 0) > 0) || room.players[0];
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reel_gold",
+          playerId: miner.id,
+          slotIndex,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        playSfx("victory");
+        setRoom(data.room);
+      }
+    } catch {}
+  };
+
   // Presenter clicker / keyboard shortcuts (Space or ArrowRight advances stage)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -963,6 +984,36 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             </div>
           )}
 
+          {/* Mode Tower Defense: Thủ Thành Pháo Đài */}
+          {room.mode === "tower_defense" && (
+            <div className="flex items-center gap-3">
+              <span className="text-3xl animate-bounce">🏰</span>
+              <div>
+                <div className="text-xs font-bold text-cyan-400 uppercase tracking-widest">
+                  Thủ Thành Pháo Đài · Đợt Quái #{room.waveNumber ?? 1}
+                </div>
+                <div className="text-sm font-black text-amber-300">
+                  {room.lastEventBanner || `Thành Trì Lớp Học: ${room.fortressHp ?? 1000}/${room.maxFortressHp ?? 1000} HP`}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Mode Gold Miner: Đào Vàng Tri Thức */}
+          {room.mode === "gold_miner" && (
+            <div className="flex items-center gap-3">
+              <span className="text-3xl animate-bounce">⛏️</span>
+              <div>
+                <div className="text-xs font-bold text-yellow-400 uppercase tracking-widest">
+                  Đào Vàng Tri Thức · Hầm Mỏ Kim Cương
+                </div>
+                <div className="text-sm font-black text-amber-300">
+                  {room.lastEventBanner || "Làm đúng câu Toán để thả Móc Câu gắp Kim Cương +500đ!"}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Question Counter, Live Timer Controls & Submissions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {room.stageLevel && (
@@ -1114,6 +1165,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             room={room}
             onRescueAll={() => sendControl("rescue")}
             onHostOpenMysteryBox={handleHostOpenMysteryBox}
+            onHostReelGold={handleHostReelGold}
           />
         )}
         <TvTeamActionPanel room={room} onAwardTeamAnswer={handleTvTeamAnswer} />

@@ -37,6 +37,8 @@ export async function POST(req: Request) {
       "mystery_box",
       "cyber_gates",
       "farm",
+      "tower_defense",
+      "gold_miner",
     ];
     if (!VALID_MODES.includes(mode)) {
       return NextResponse.json({ success: false, error: "Chế độ chơi không hợp lệ" }, { status: 400 });

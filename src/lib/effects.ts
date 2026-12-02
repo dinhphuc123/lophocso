@@ -135,6 +135,28 @@ export function getSoundMuted(): boolean {
 
 export type SfxType = "correct" | "wrong" | "victory" | "countdown" | "explosion" | "hit";
 
+/** OpenGame-style pitch-stepped combo chime: each streak step raises pitch by 1 semitone (capped at +8) */
+export function playComboSfx(streak = 1) {
+  if (isMuted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const semitones = Math.min(8, Math.max(0, streak - 1));
+  const mult = Math.pow(2, semitones / 12);
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = streak >= 3 ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(freq * mult, now + idx * 0.07);
+    gain.gain.setValueAtTime(0.18, now + idx * 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.32);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + idx * 0.07);
+    osc.stop(now + idx * 0.07 + 0.32);
+  });
+}
+
 export function playSfx(type: SfxType) {
   if (isMuted) return;
   const ctx = getAudioContext();

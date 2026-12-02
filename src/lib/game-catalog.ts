@@ -109,6 +109,34 @@ export const GAME_CATALOG: Record<GameMode, GameCatalogItem> = {
     ],
     proTip: "Giữ cây lên Táo Kim Cương (+1200đ) và thu hoạch đúng lúc Mưa Vàng Phù Sa sẽ mang về +2400đ chỉ trong 1 cú chạm!",
   },
+  tower_defense: {
+    mode: "tower_defense",
+    icon: "🏰",
+    name: "Thủ Thành Pháo Đài — Hợp Nhất 3 Hệ",
+    shortName: "Thủ Thành Pháo Đài",
+    badge: "MERGE TOWER TD",
+    tagline: "Chọn Tháp Băng ❄️, Hỏa Pháo 🔥 hoặc Lôi Điện ⚡; làm đúng câu Toán hợp nhất Tháp Lv.1➔4 chặn Đợt Quái bảo vệ Thành Trì Lớp Học!",
+    howToPlay: [
+      "Chọn chuyên môn Tháp ở Phòng chờ: ❄️ Tháp Băng (giảm sát thương quái), 🔥 Hỏa Pháo (nổ lan), ⚡ Lôi Điện (bắn tỉa nhanh).",
+      "Mỗi câu đúng giúp Tháp của em Hợp Nhất nâng cấp từ Lv.1 ➔ Lv.4, bắn hạ quái và cộng thưởng theo cấp Tháp.",
+      "Nếu nhiều bạn trả lời sai, quái vật lọt qua sẽ trừ Độ Bền Thành Trì (1000 HP) — giữ Thành đứng vững đến câu cuối để toàn thắng!",
+    ],
+    proTip: "Lớp có ít nhất 2–3 bạn xây ❄️ Tháp Băng sẽ làm chậm cả đàn quái, giảm mạnh máu Thành bị mất khi câu Toán khó!",
+  },
+  gold_miner: {
+    mode: "gold_miner",
+    icon: "⛏️",
+    name: "Đào Vàng Tri Thức — Ngoạm Kim Cương",
+    shortName: "Đào Vàng Tri Thức",
+    badge: "THẢ MÓC KỸ NĂNG",
+    tagline: "Trả lời đúng câu Toán nhận lượt thả Móc Câu Đung Đưa gắp 💎 Kim Cương (+500đ), 🪙 Vàng Lớn (+300đ) hoặc 🧧 Túi Thần Kỳ!",
+    howToPlay: [
+      "Mỗi câu Toán trả lời đúng tặng em 1 lượt Thả Ngoạm ở Hầm Mỏ Mini ngay trên điện thoại.",
+      "Quan sát kim móc câu đung đưa trái-phải và chạm đúng thời điểm để gắp trúng 💎 Kim Cương ở chính giữa (+500đ)!",
+      "Cẩn thận góc lệch trúng 🪨 Đá Quặng (+80đ) hoặc thử vận may với 🧧 Túi Thần Kỳ (nổ hũ tới +450đ)!",
+    ],
+    proTip: "Canh kim móc vừa lướt tới vạch giữa 💎 Kim Cương rồi chạm dứt khoát để ẵm trọn +500đ!",
+  },
 };
 
 export const POWERUP_INFO: Record<

@@ -67,11 +67,18 @@ export function mergeRooms(cur: GameRoom | undefined, incoming: GameRoom): GameR
     newerRoom.mode === "arena" && newerRoom.state !== "lobby"
       ? Math.max(0, Math.min(cur.bossHp ?? maxBossHp, incoming.bossHp ?? maxBossHp, maxBossHp - totalDamage))
       : newerRoom.bossHp;
+  const maxFortressHp = Math.max(cur.maxFortressHp || 1000, incoming.maxFortressHp || 1000);
+  const fortressHp =
+    newerRoom.mode === "tower_defense" && newerRoom.state !== "lobby"
+      ? Math.max(0, Math.min(cur.fortressHp ?? maxFortressHp, incoming.fortressHp ?? maxFortressHp))
+      : newerRoom.fortressHp;
 
   return {
     ...newerRoom,
     maxBossHp,
     bossHp,
+    maxFortressHp,
+    fortressHp,
     players: mergedPlayers,
   };
 }

@@ -130,6 +130,59 @@ export const RPG_CLASSES: Record<
   },
 };
 
+export type TowerKind = "ice" | "fire" | "lightning";
+
+export const TOWER_KINDS: Record<
+  TowerKind,
+  { id: TowerKind; icon: string; name: string; desc: string; cls: string }
+> = {
+  ice: {
+    id: "ice",
+    icon: "❄️",
+    name: "Tháp Băng Hàn",
+    desc: "Làm chậm đợt quái, giảm 25% sát thương quái lọt vào Thành Trì lớp.",
+    cls: "border-cyan-400 bg-cyan-950/75 text-cyan-200",
+  },
+  fire: {
+    id: "fire",
+    icon: "🔥",
+    name: "Tháp Hỏa Pháo",
+    desc: "Đạn nổ lan dọn đàn quái đông, cộng thêm +25đ sát thương diện rộng.",
+    cls: "border-orange-400 bg-orange-950/75 text-orange-200",
+  },
+  lightning: {
+    id: "lightning",
+    icon: "⚡",
+    name: "Tháp Lôi Điện",
+    desc: "Bắn tỉa chí mạng Thủ Lĩnh Quái khi chốt nhanh, thưởng nóng +35đ.",
+    cls: "border-amber-400 bg-amber-950/75 text-amber-200",
+  },
+};
+
+export const TOWER_TIERS: Record<0 | 1 | 2 | 3 | 4, { tier: number; icon: string; name: string }> = {
+  0: { tier: 0, icon: "🧱", name: "Nền Móng" },
+  1: { tier: 1, icon: "🗼", name: "Chòi Canh Lv.1" },
+  2: { tier: 2, icon: "🏰", name: "Pháo Đài Lv.2" },
+  3: { tier: 3, icon: "🔮", name: "Ma Tháp Lv.3" },
+  4: { tier: 4, icon: "👑", name: "Thần Tháp Lv.4" },
+};
+
+export interface GoldMineVein {
+  slot: 0 | 1 | 2 | 3 | 4;
+  icon: string;
+  name: string;
+  basePoints: number;
+  isMystery?: boolean;
+}
+
+export const GOLD_MINE_VEINS: GoldMineVein[] = [
+  { slot: 0, icon: "🪙", name: "Cục Vàng Lớn", basePoints: 300 },
+  { slot: 1, icon: "🪨", name: "Đá Quặng Nặng", basePoints: 80 },
+  { slot: 2, icon: "💎", name: "Kim Cương Hoàng Gia", basePoints: 500 },
+  { slot: 3, icon: "🧧", name: "Túi Thần Kỳ Bí Ẩn", basePoints: 250, isMystery: true },
+  { slot: 4, icon: "👑", name: "Vàng Ròng Nguyên Khối", basePoints: 320 },
+];
+
 const STUDENT_XP_STORAGE_KEY = "lhs_student_xp_v1";
 
 /**

@@ -1,20 +1,143 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { Flame, Gift, Shield, Sparkles, Trophy, Zap } from "lucide-react";
 import { RoomView } from "@/lib/game-store";
 import { getAvatarInfo } from "@/lib/avatars";
-import { FARM_CROP_TIERS, FARM_WEATHER_INFO, RPG_CLASSES } from "@/lib/game-levels";
+import {
+  FARM_CROP_TIERS,
+  FARM_WEATHER_INFO,
+  GOLD_MINE_VEINS,
+  RPG_CLASSES,
+  TOWER_KINDS,
+  TOWER_TIERS,
+} from "@/lib/game-levels";
 
 interface GameStageVisualizerProps {
   room: RoomView;
   onRescueAll?: () => void;
   onHostOpenMysteryBox?: (boxIndex: number) => void;
+  onHostReelGold?: (slotIndex: number) => void;
+}
+
+export function GoldMinerClawWidget({
+  pendingHooks,
+  onReel,
+  compact = false,
+}: {
+  pendingHooks: number;
+  onReel: (slotIndex: number) => Promise<void> | void;
+  compact?: boolean;
+}) {
+  const [angleDeg, setAngleDeg] = useState(0);
+  const [reelingSlot, setReelingSlot] = useState<number | null>(null);
+  const angleRef = useRef(0);
+
+  useEffect(() => {
+    if (pendingHooks <= 0 || reelingSlot !== null) return;
+    let raf = 0;
+    const start = performance.now();
+    const loop = (now: number) => {
+      const t = (now - start) / 1000;
+      const deg = Math.sin(t * 2.7) * 52;
+      angleRef.current = deg;
+      setAngleDeg(deg);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [pendingHooks, reelingSlot]);
+
+  if (pendingHooks <= 0) return null;
+
+  // Map pendulum angle (-52..+52) into 5 ore slots (0..4); center (-11..+11) hits Diamond!
+  const degToSlot = (deg: number): number => {
+    if (deg < -30) return 0;
+    if (deg < -11) return 1;
+    if (deg <= 11) return 2;
+    if (deg <= 30) return 3;
+    return 4;
+  };
+
+  const aimedSlot = reelingSlot !== null ? reelingSlot : degToSlot(angleDeg);
+
+  const handleDropClaw = async () => {
+    if (reelingSlot !== null) return;
+    const locked = degToSlot(angleRef.current);
+    setReelingSlot(locked);
+    try {
+      await onReel(locked);
+    } finally {
+      setTimeout(() => setReelingSlot(null), 700);
+    }
+  };
+
+  return (
+    <div className="p-3.5 rounded-2xl bg-gradient-to-b from-amber-950/90 via-stone-950 to-slate-950 border-2 border-amber-400/80 space-y-2.5 text-center shadow-xl max-w-sm mx-auto w-full">
+      <div className="flex items-center justify-between text-xs font-black text-amber-300">
+        <span>⛏️ Hầm Mỏ Tri Thức ({pendingHooks} lượt thả móc)</span>
+        <span className="text-[11px] text-emerald-300">Ngắm trúng: {GOLD_MINE_VEINS[aimedSlot].icon}</span>
+      </div>
+
+      {/* Underground Mine Shaft + Swinging Pendulum Claw */}
+      <div className={`relative ${compact ? "h-28" : "h-32"} rounded-xl bg-stone-900/90 border border-amber-500/30 overflow-hidden flex flex-col justify-between p-2`}>
+        <div className="flex justify-center">
+          <div
+            style={{
+              transform: `rotate(${ -angleDeg }deg)`,
+              transformOrigin: "top center",
+            }}
+            className="flex flex-col items-center transition-transform duration-75"
+          >
+            <div className="w-3 h-3 rounded-full bg-amber-400 border border-white" />
+            <div
+              className={`w-0.5 bg-amber-300 transition-all duration-300 ${
+                reelingSlot !== null ? "h-16" : "h-7"
+              }`}
+            />
+            <span className="text-base leading-none -mt-1">⚓</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1 pt-2">
+          {GOLD_MINE_VEINS.map((v) => {
+            const active = aimedSlot === v.slot;
+            return (
+              <div
+                key={v.slot}
+                className={`py-1 rounded-lg border text-center transition-all ${
+                  active
+                    ? "bg-amber-500/30 border-amber-300 scale-105 shadow-md"
+                    : "bg-stone-950/80 border-stone-800 opacity-80"
+                }`}
+              >
+                <div className="text-base leading-none">{v.icon}</div>
+                <div className="text-[9px] font-black text-amber-200 mt-0.5">
+                  {v.isMystery ? "Bí ẩn" : `+${v.basePoints}`}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        disabled={reelingSlot !== null}
+        onClick={handleDropClaw}
+        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg active:scale-95 transition cursor-pointer disabled:opacity-60"
+      >
+        {reelingSlot !== null ? "⚓ Đang kéo quặng vàng lên..." : "⛏️ CHẠM THẢ NGOẠM NGAY!"}
+      </button>
+    </div>
+  );
 }
 
 export function GameStageVisualizer({
   room,
   onRescueAll,
   onHostOpenMysteryBox,
+  onHostReelGold,
 }: GameStageVisualizerProps) {
   const players = room.players || [];
 
@@ -166,6 +289,105 @@ export function GameStageVisualizer({
   }
 
   // 4. ARENA BOSS BATTLE — Boss HP Bar + Top Damage Dealers
+  if (room.mode === "tower_defense") {
+    const fHp = room.fortressHp ?? 1000;
+    const maxFHp = room.maxFortressHp ?? 1000;
+    const pct = Math.max(0, Math.round((fHp / Math.max(1, maxFHp)) * 100));
+    const iceCnt = players.filter((p) => (p.towerKind || "ice") === "ice").length;
+    const fireCnt = players.filter((p) => p.towerKind === "fire").length;
+    const boltCnt = players.filter((p) => p.towerKind === "lightning").length;
+
+    return (
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/75 via-slate-900 to-indigo-950/75 border border-cyan-500/40 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+            <span className="text-xl animate-bounce">🏰</span>
+            <span>
+              Thủ Thành Pháo Đài · Đợt Quái #{room.waveNumber ?? 1}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <span className="text-slate-300">
+              {TOWER_KINDS.ice.icon} {iceCnt} · {TOWER_KINDS.fire.icon} {fireCnt} · {TOWER_KINDS.lightning.icon} {boltCnt}
+            </span>
+            <span className="font-mono font-black text-amber-300">
+              Thành Trì: {fHp}/{maxFHp} HP ({pct}%)
+            </span>
+          </div>
+        </div>
+
+        <div className="h-3.5 w-full bg-slate-950 rounded-full overflow-hidden p-0.5 border border-slate-700">
+          <div
+            className="h-full bg-gradient-to-r from-cyan-500 via-emerald-400 to-amber-300 rounded-full transition-all duration-500"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+
+        <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-8 gap-2">
+          {players.slice(0, 24).map((p) => {
+            const tier = Math.min(4, Math.max(0, p.towerTier ?? 0)) as 0 | 1 | 2 | 3 | 4;
+            const kind = TOWER_KINDS[p.towerKind || "ice"];
+            return (
+              <div
+                key={p.id}
+                className="p-2 rounded-xl bg-slate-950/85 border border-slate-800 text-center"
+              >
+                <div className="flex items-center justify-between text-[9px] font-bold text-slate-400">
+                  <span>{kind.icon}</span>
+                  <span>Lv.{tier}</span>
+                </div>
+                <div className="text-xl leading-none my-1">{TOWER_TIERS[tier].icon}</div>
+                <div className="text-[10px] font-bold text-slate-200 truncate">{p.name.replace(/^#\d+\s*/, "")}</div>
+                <div className="text-[10px] font-mono font-black text-amber-300">{p.score}đ</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (room.mode === "gold_miner") {
+    return (
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/80 via-stone-900 to-yellow-950/70 border border-amber-500/40 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+            <span className="text-xl animate-bounce">⛏️</span>
+            <span>Hầm Mỏ Đào Vàng Tri Thức · Gắp Kim Cương &amp; Túi Thần Kỳ</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
+            {GOLD_MINE_VEINS.map((v) => (
+              <span key={v.slot} className="px-2 py-0.5 rounded-lg bg-stone-950/80 border border-amber-500/30">
+                {v.icon} {v.isMystery ? "?" : `+${v.basePoints}`}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {room.controlMode === "tv_teams" && onHostReelGold ? (
+          <GoldMinerClawWidget pendingHooks={1} onReel={onHostReelGold} compact />
+        ) : (
+          <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-8 gap-2">
+            {players.slice(0, 24).map((p) => (
+              <div
+                key={p.id}
+                className="p-2 rounded-xl bg-stone-950/85 border border-amber-500/30 text-center"
+              >
+                <div className="flex items-center justify-between text-[9px] font-bold text-amber-300">
+                  <span>⛏️×{p.minedCount ?? 0}</span>
+                  {(p.pendingHooks ?? 0) > 0 && <span className="animate-ping">⚓</span>}
+                </div>
+                <div className="text-lg leading-none my-1">{getAvatarInfo(p.avatar).emoji}</div>
+                <div className="text-[10px] font-bold text-slate-200 truncate">{p.name.replace(/^#\d+\s*/, "")}</div>
+                <div className="text-[10px] font-mono font-black text-amber-300">{p.score}đ</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (room.mode === "farm") {
     const weather = FARM_WEATHER_INFO[room.farmWeather || "sunny"];
     return (

@@ -1,13 +1,22 @@
 import { Exam, Question } from "./types";
 import { toPublicQuestion } from "./sanitize";
 import { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes } from "./core/game-engine";
-import type { CheerEmojiId, FarmWeatherKind, MatchStageInfo, RpgClassId } from "./game-levels";
+import type { CheerEmojiId, FarmWeatherKind, MatchStageInfo, RpgClassId, TowerKind } from "./game-levels";
 
 export type PublicQuestion = ReturnType<typeof toPublicQuestion>;
 
 export { BOMB_LIVES, GAME_MODE_STRATEGIES, GameRoomEngine, gameEngine, generateMysteryBoxes };
 
-export type GameMode = "arena" | "bomb" | "race" | "golden_bell" | "mystery_box" | "cyber_gates" | "farm";
+export type GameMode =
+  | "arena"
+  | "bomb"
+  | "race"
+  | "golden_bell"
+  | "mystery_box"
+  | "cyber_gates"
+  | "farm"
+  | "tower_defense"
+  | "gold_miner";
 export type GameControlMode = "mobile_pin" | "tv_teams" | "plickers_class";
 export type GamePacingMode = "synchronized" | "rush" | "untimed";
 export type RoomState = "lobby" | "question" | "reveal" | "ended";
@@ -96,6 +105,10 @@ export interface GamePlayer {
   avatar?: string;
   teamId?: TeamId;
   rpgClass?: RpgClassId;
+  towerKind?: TowerKind;
+  towerTier?: number;
+  pendingHooks?: number;
+  minedCount?: number;
   baseXp?: number;
   score: number;
   streak: number;
@@ -147,6 +160,9 @@ export interface GameRoom {
   lastRescuedAt?: number;
   lastEventBanner?: string;
   farmWeather?: FarmWeatherKind;
+  fortressHp?: number;
+  maxFortressHp?: number;
+  waveNumber?: number;
   recentCheers?: CheerReactionItem[];
   mysteryBoxes?: MysteryBoxItem[];
   players: Record<string, GamePlayer>;
@@ -164,6 +180,10 @@ export interface PlayerView
     | "avatar"
     | "teamId"
     | "rpgClass"
+    | "towerKind"
+    | "towerTier"
+    | "pendingHooks"
+    | "minedCount"
     | "score"
     | "streak"
     | "comebackReady"
@@ -229,6 +249,9 @@ export interface RoomView {
   }>;
   lastEventBanner?: string;
   farmWeather?: FarmWeatherKind;
+  fortressHp?: number;
+  maxFortressHp?: number;
+  waveNumber?: number;
   stageLevel?: MatchStageInfo;
   recentCheers?: CheerReactionItem[];
   farmCrops: number;
@@ -268,9 +291,10 @@ export const joinGameRoom = (
   teamId?: TeamId,
   existingSecret?: string,
   baseXp?: number,
-  rpgClass?: RpgClassId
+  rpgClass?: RpgClassId,
+  towerKind?: TowerKind
 ): Promise<{ player: GamePlayer; room: GameRoom }> =>
-  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret, baseXp, rpgClass);
+  gameEngine.joinRoom(pin, playerName, avatar, existingId, studentStt, teamId, existingSecret, baseXp, rpgClass, towerKind);
 
 export const verifyPlayerSecretInRoom = (
   pin: string,
@@ -306,6 +330,12 @@ export const buyFarmScarecrowInRoom = (
   pin: string,
   playerId: string
 ) => gameEngine.buyScarecrow(pin, playerId);
+
+export const reelGoldMineInRoom = (
+  pin: string,
+  playerId: string,
+  slotIndex: number
+) => gameEngine.reelGoldMine(pin, playerId, slotIndex);
 
 export const sendCheerInRoom = (
   pin: string,

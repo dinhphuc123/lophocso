@@ -19,7 +19,8 @@ import {
 import { RoomView, PlayerView, PublicQuestion } from "@/lib/game-store";
 import { getCyberGateStageMeta } from "@/lib/cyber-gates-presets";
 import { CyberShieldTray } from "@/components/games/CyberGatesView";
-import { playSfx, launchConfetti, triggerHaptic, setSoundMuted } from "@/lib/effects";
+import { GoldMinerClawWidget } from "@/components/games/GameStages";
+import { playSfx, playComboSfx, launchConfetti, triggerHaptic, setSoundMuted } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { OptionFigure, QuestionFigures } from "@/components/QuestionFigures";
@@ -35,6 +36,9 @@ import {
   RPG_CLASSES,
   RpgClassId,
   SCARECROW_COST,
+  TOWER_KINDS,
+  TOWER_TIERS,
+  TowerKind,
 } from "@/lib/game-levels";
 
 const CHOICE_THEMES: Record<string, { bg: string }> = {
@@ -229,7 +233,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
     if (prevRoomState.current && prevRoomState.current !== room.state) {
       if (room.state === "reveal") {
         if (player?.lastCorrect) {
-          playSfx("correct");
+          playComboSfx(player.streak || 1);
           triggerHaptic("correct");
         } else {
           playSfx("wrong");
@@ -294,7 +298,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
       if (data.success && data.room) {
         if (typeof data.isCorrect === "boolean") {
           triggerHaptic(data.isCorrect ? "correct" : "wrong");
-          playSfx(data.isCorrect ? "correct" : "wrong");
+          if (data.isCorrect) {
+            const nextStreak =
+              data.room?.players?.find((p: PlayerView) => p.id === player.id)?.streak || 1;
+            playComboSfx(nextStreak);
+          } else {
+            playSfx("wrong");
+          }
         }
         if (Number(data.earnedScore) > 0) {
           addStudentXp(Number(data.earnedScore));
@@ -396,6 +406,35 @@ function PlaySessionContent({ pin }: { pin: string }) {
       if (data.success && data.room) {
         playSfx("correct");
         setBoxToast(data.banner || "Đã dựng Bù Nhìn Bảo Vệ!");
+        setRoom(data.room);
+        const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
+        if (me) setPlayer(me);
+        setTimeout(() => setBoxToast(null), 3500);
+      } else if (data.error) {
+        alert(data.error);
+      }
+    } catch {}
+  };
+
+  const handleReelGold = async (slotIndex: number) => {
+    if (!player || !room) return;
+    triggerHaptic("correct");
+    try {
+      const res = await fetch(`/api/games/rooms/${pin}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reel_gold",
+          playerId: player.id,
+          playerSecret: playerSecret || undefined,
+          slotIndex,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.room) {
+        playSfx("victory");
+        if (Number(data.earnedScore) > 0) addStudentXp(Number(data.earnedScore));
+        setBoxToast(data.banner || `Gắp trúng +${data.earnedScore}đ!`);
         setRoom(data.room);
         const me = data.room.players?.find((p: PlayerView) => p.id === player.id);
         if (me) setPlayer(me);
@@ -598,6 +637,60 @@ function PlaySessionContent({ pin }: { pin: string }) {
             </div>
           )}
 
+          {/* 3-Tower Specialty Selector in Lobby when mode === "tower_defense" */}
+          {room.mode === "tower_defense" && (
+            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-cyan-500/40 space-y-2 max-w-sm mx-auto text-left">
+              <div className="text-xs font-black text-cyan-300 text-center">
+                🏰 Chọn Hệ Pháo Đài Thủ Thành:
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(["ice", "fire", "lightning"] as TowerKind[]).map((tid) => {
+                  const tk = TOWER_KINDS[tid];
+                  const active = (player.towerKind || "ice") === tid;
+                  return (
+                    <button
+                      key={tid}
+                      type="button"
+                      onClick={async () => {
+                        triggerHaptic("tap");
+                        try {
+                          const res = await fetch(`/api/games/rooms/${pin}`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "join",
+                              playerId: player.id,
+                              playerSecret: playerSecret || undefined,
+                              playerName: player.name,
+                              avatar: player.avatar,
+                              towerKind: tid,
+                            }),
+                          });
+                          const d = await res.json();
+                          if (d.success && d.player && d.room) {
+                            setPlayer(d.player);
+                            setRoom(d.room);
+                          }
+                        } catch {}
+                      }}
+                      className={`p-2 rounded-xl border-2 text-center transition cursor-pointer ${
+                        active
+                          ? `${tk.cls} ring-2 ring-amber-300`
+                          : "border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-600"
+                      }`}
+                    >
+                      <div className="text-xl leading-none">{tk.icon}</div>
+                      <div className="text-[11px] font-black mt-1">{tk.name.replace("Tháp ", "")}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-amber-200 font-semibold text-center pt-0.5">
+                {TOWER_KINDS[player.towerKind || "ice"].desc}
+              </div>
+            </div>
+          )}
+
           {/* Student Level Badge & Quick Cheer Reaction Bar */}
           <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-emerald-500/40 space-y-2.5 max-w-sm mx-auto">
             <div className="flex items-center justify-between text-xs">
@@ -763,6 +856,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
               </div>
             );
           })()}
+
+          {/* Gold Miner Swinging Claw on Student Phone during Reveal */}
+          {room.mode === "gold_miner" && (player.pendingHooks ?? 0) > 0 && (
+            <GoldMinerClawWidget pendingHooks={player.pendingHooks ?? 0} onReel={handleReelGold} />
+          )}
 
           {/* Mystery Box Picker on Student Phone if earned */}
           {room.mode === "mystery_box" && (player.pendingBoxOpens ?? 0) > 0 && room.mysteryBoxes && (
@@ -1038,6 +1136,17 @@ function PlaySessionContent({ pin }: { pin: string }) {
           </div>
           <div className="flex items-center gap-2">
             {/* Mode-specific HUD */}
+            {room.mode === "tower_defense" && (
+              <span className="text-cyan-300 font-bold text-xs flex items-center gap-1">
+                <span>{TOWER_KINDS[player.towerKind || "ice"].icon}</span>
+                <span>{TOWER_TIERS[Math.min(4, Math.max(0, player.towerTier ?? 0)) as 0 | 1 | 2 | 3 | 4].icon}</span>
+              </span>
+            )}
+            {room.mode === "gold_miner" && (
+              <span className="text-amber-300 font-bold text-xs">
+                ⛏️ {player.pendingHooks ?? 0} móc
+              </span>
+            )}
             {room.mode === "farm" && (
               <span className="text-emerald-300 font-bold text-xs flex items-center gap-1">
                 <span>{FARM_CROP_TIERS[Math.min(4, Math.max(0, player.cropStage ?? 0)) as 0 | 1 | 2 | 3 | 4].icon}</span>
@@ -1161,6 +1270,11 @@ function PlaySessionContent({ pin }: { pin: string }) {
             </div>
           );
         })()}
+
+        {/* In Rush mode, let student drop Gold Miner Claw right away when earned */}
+        {isRushMode && room.mode === "gold_miner" && (player.pendingHooks ?? 0) > 0 && (
+          <GoldMinerClawWidget pendingHooks={player.pendingHooks ?? 0} onReel={handleReelGold} compact />
+        )}
 
         {/* In Rush mode, let student open Mystery Box right away when earned */}
         {isRushMode && room.mode === "mystery_box" && (player.pendingBoxOpens ?? 0) > 0 && room.mysteryBoxes && (

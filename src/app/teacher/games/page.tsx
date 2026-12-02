@@ -18,6 +18,8 @@ import {
   Share2,
   Sprout,
   Flame,
+  Castle,
+  Pickaxe,
 } from "lucide-react";
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
@@ -32,6 +34,8 @@ const VALID_MODES: GameMode[] = [
   "arena",
   "farm",
   "bomb",
+  "tower_defense",
+  "gold_miner",
 ];
 
 function GamesContent() {
@@ -181,7 +185,7 @@ function GamesContent() {
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            6 sân khấu thi đấu đỉnh cao (Đua Xe · Chuông Vàng · Kho Báu · Nhập Vai Boss · Nông Trại · Đảo Sinh Tồn) · PIN/QR · Plickers · 4 Tổ Tivi.
+            8 sân khấu đỉnh cao (Đua Xe · Chuông Vàng · Kho Báu · Nhập Vai Boss · Nông Trại · Đảo Sinh Tồn · Thủ Thành · Đào Vàng) · PIN/QR · Plickers · 4 Tổ Tivi.
           </p>
         </div>
       </div>
@@ -290,7 +294,7 @@ function GamesContent() {
                 />
               </label>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div
                 onClick={() => handleSelectMode("race")}
                 className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
@@ -420,6 +424,50 @@ function GamesContent() {
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {GAME_CATALOG.bomb.tagline}
+                </p>
+              </div>
+
+              <div
+                onClick={() => handleSelectMode("tower_defense")}
+                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                  selectedMode === "tower_defense"
+                    ? "border-cyan-500 bg-cyan-50/60 dark:bg-cyan-950/30 shadow-sm"
+                    : "border-border bg-card hover:border-cyan-300"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Castle className="w-6 h-6 text-cyan-600" />
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-cyan-600 text-white font-bold">
+                    {GAME_CATALOG.tower_defense.badge}
+                  </span>
+                </div>
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.tower_defense.icon} {GAME_CATALOG.tower_defense.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.tower_defense.tagline}
+                </p>
+              </div>
+
+              <div
+                onClick={() => handleSelectMode("gold_miner")}
+                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                  selectedMode === "gold_miner"
+                    ? "border-yellow-500 bg-yellow-50/60 dark:bg-yellow-950/30 shadow-sm"
+                    : "border-border bg-card hover:border-yellow-400"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Pickaxe className="w-6 h-6 text-yellow-600" />
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-yellow-600 text-white font-bold">
+                    {GAME_CATALOG.gold_miner.badge}
+                  </span>
+                </div>
+                <div className="font-bold text-sm text-foreground">
+                  {GAME_CATALOG.gold_miner.icon} {GAME_CATALOG.gold_miner.name}
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {GAME_CATALOG.gold_miner.tagline}
                 </p>
               </div>
             </div>
