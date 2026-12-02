@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { GameRoomEngine } from "../src/lib/core/game-engine";
 import { MemoryRoomAdapter } from "../src/lib/redis-adapter";
 import { recommendStageForExam } from "../src/lib/game-catalog";
+import {
+  computeClassMasterySummary,
+  computePlayerMastery,
+  sortPlayersByRanking,
+} from "../src/lib/game-levels";
 import type { Exam } from "../src/lib/types";
 
 const EXAM_3Q: Exam = {
@@ -172,4 +177,29 @@ test("thpt-pedagogy: Fair-Play disables stealing/bombs, VD/VDC timers never shri
   const afterPower = await engine.usePowerUp(survRoom.pin, p2.player.id);
   assert.equal(afterPower.room.players[p1.player.id].score, 1000, "Leader must NOT lose points in Fair-Play mode");
   assert.equal(afterPower.room.players[p2.player.id].score, prevP2Score + 150);
+});
+
+test("post-game-ranking: computes 10-point mastery grades, class bands, and dual ranking sort", () => {
+  const sample = [
+    { id: "lucky", score: 2400, correctCount: 6, answeredCount: 10 },   // 6.0 -> Đạt, high game score
+    { id: "scholar", score: 1500, correctCount: 9, answeredCount: 10 }, // 9.0 -> Giỏi, higher mastery
+    { id: "mid", score: 900, correctCount: 7, answeredCount: 10 },      // 7.0 -> Khá
+    { id: "low", score: 300, correctCount: 4, answeredCount: 10 },      // 4.0 -> Cần cố gắng
+  ];
+
+  assert.equal(computePlayerMastery(9, 10, 10).grade, "Giỏi");
+  assert.equal(computePlayerMastery(9, 10, 10).score10, 9.0);
+
+  const byGame = sortPlayersByRanking(sample, "game_score", 10);
+  assert.equal(byGame[0].id, "lucky");
+
+  const byMastery = sortPlayersByRanking(sample, "mastery_10", 10);
+  assert.equal(byMastery[0].id, "scholar");
+
+  const summary = computeClassMasterySummary(sample, 10);
+  assert.equal(summary.gioi, 1);
+  assert.equal(summary.kha, 1);
+  assert.equal(summary.dat, 1);
+  assert.equal(summary.chuaDat, 1);
+  assert.equal(summary.avgScore10, 6.5);
 });

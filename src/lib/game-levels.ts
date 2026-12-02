@@ -360,3 +360,127 @@ export function addStudentXp(delta: number): number {
   }
   return next;
 }
+
+export type MasteryGrade = "Giỏi" | "Khá" | "Đạt" | "Cần cố gắng";
+
+export interface PlayerMasteryMetrics {
+  denom: number;
+  accuracyPct: number;
+  score10: number;
+  grade: MasteryGrade;
+  gradeCls: string;
+}
+
+export function computePlayerMastery(
+  correctCount = 0,
+  answeredCount = 0,
+  totalQuestions = 1,
+  pacingMode?: string
+): PlayerMasteryMetrics {
+  const denom =
+    pacingMode === "rush"
+      ? Math.max(1, totalQuestions, answeredCount)
+      : Math.max(1, totalQuestions || answeredCount);
+  const accuracyPct = Math.min(100, Math.max(0, Math.round((correctCount / denom) * 100)));
+  const score10 = Number(((accuracyPct / 100) * 10).toFixed(1));
+
+  if (score10 >= 8.0) {
+    return {
+      denom,
+      accuracyPct,
+      score10,
+      grade: "Giỏi",
+      gradeCls: "bg-emerald-500/20 border-emerald-400/60 text-emerald-300",
+    };
+  }
+  if (score10 >= 6.5) {
+    return {
+      denom,
+      accuracyPct,
+      score10,
+      grade: "Khá",
+      gradeCls: "bg-sky-500/20 border-sky-400/60 text-sky-300",
+    };
+  }
+  if (score10 >= 5.0) {
+    return {
+      denom,
+      accuracyPct,
+      score10,
+      grade: "Đạt",
+      gradeCls: "bg-amber-500/20 border-amber-400/60 text-amber-300",
+    };
+  }
+  return {
+    denom,
+    accuracyPct,
+    score10,
+    grade: "Cần cố gắng",
+    gradeCls: "bg-rose-500/20 border-rose-400/60 text-rose-300",
+  };
+}
+
+export interface ClassMasterySummary {
+  total: number;
+  avgScore10: number;
+  avgAccuracyPct: number;
+  gioi: number;
+  kha: number;
+  dat: number;
+  chuaDat: number;
+}
+
+export function computeClassMasterySummary(
+  players: Array<{ correctCount?: number; answeredCount?: number }>,
+  totalQuestions: number,
+  pacingMode?: string
+): ClassMasterySummary {
+  if (!players.length) {
+    return { total: 0, avgScore10: 0, avgAccuracyPct: 0, gioi: 0, kha: 0, dat: 0, chuaDat: 0 };
+  }
+  let sum10 = 0;
+  let sumAcc = 0;
+  let gioi = 0;
+  let kha = 0;
+  let dat = 0;
+  let chuaDat = 0;
+
+  for (const p of players) {
+    const m = computePlayerMastery(p.correctCount ?? 0, p.answeredCount ?? 0, totalQuestions, pacingMode);
+    sum10 += m.score10;
+    sumAcc += m.accuracyPct;
+    if (m.grade === "Giỏi") gioi += 1;
+    else if (m.grade === "Khá") kha += 1;
+    else if (m.grade === "Đạt") dat += 1;
+    else chuaDat += 1;
+  }
+
+  return {
+    total: players.length,
+    avgScore10: Number((sum10 / players.length).toFixed(1)),
+    avgAccuracyPct: Math.round(sumAcc / players.length),
+    gioi,
+    kha,
+    dat,
+    chuaDat,
+  };
+}
+
+export function sortPlayersByRanking<
+  T extends { score: number; correctCount?: number; answeredCount?: number }
+>(
+  players: T[],
+  mode: "game_score" | "mastery_10",
+  totalQuestions: number,
+  pacingMode?: string
+): T[] {
+  const copy = [...players];
+  if (mode === "mastery_10") {
+    return copy.sort((a, b) => {
+      const ma = computePlayerMastery(a.correctCount ?? 0, a.answeredCount ?? 0, totalQuestions, pacingMode);
+      const mb = computePlayerMastery(b.correctCount ?? 0, b.answeredCount ?? 0, totalQuestions, pacingMode);
+      return mb.score10 - ma.score10 || (b.correctCount ?? 0) - (a.correctCount ?? 0) || b.score - a.score;
+    });
+  }
+  return copy.sort((a, b) => b.score - a.score || (b.correctCount ?? 0) - (a.correctCount ?? 0));
+}

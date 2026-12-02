@@ -188,6 +188,7 @@ export interface PlayerView
     | "minedCount"
     | "score"
     | "streak"
+    | "maxStreak"
     | "comebackReady"
     | "lives"
     | "crops"

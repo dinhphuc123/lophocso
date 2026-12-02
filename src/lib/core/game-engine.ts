@@ -671,6 +671,7 @@ export class GameRoomEngine {
           minedCount: p.minedCount ?? 0,
           score: p.score,
           streak: p.streak,
+          maxStreak: Math.max(p.maxStreak ?? 0, p.streak ?? 0),
           comebackReady: Boolean(p.comebackReady),
           feverActive: p.streak >= 3,
           level: lvl.level,

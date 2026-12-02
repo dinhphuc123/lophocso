@@ -10,7 +10,6 @@ import {
   Crown, 
   Sparkles, 
   Flame,
-  Heart,
   Volume2,
   VolumeX,
   Camera,
@@ -38,6 +37,11 @@ import { QrCodeSvg } from "@/components/QrCodeSvg";
 import { playSfx, launchConfetti, setSoundMuted, playLobbyBgm, playCountdownBgm, stopBgm } from "@/lib/effects";
 import { getAvatarInfo } from "@/lib/avatars";
 import { getGameCatalogItem } from "@/lib/game-catalog";
+import {
+  computeClassMasterySummary,
+  computePlayerMastery,
+  sortPlayersByRanking,
+} from "@/lib/game-levels";
 
 const CHOICE_THEMES: Record<string, { bg: string; bar: string }> = {
   A: { bg: "bg-red-600 hover:bg-red-700 border-red-500", bar: "bg-red-500" },
@@ -62,6 +66,7 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   const [hardestSlideIdx, setHardestSlideIdx] = useState(0);
   const [tvScale, setTvScale] = useState<0 | 1 | 2>(0);
   const [hideStageOnQuestion, setHideStageOnQuestion] = useState(false);
+  const [rankingTab, setRankingTab] = useState<"game_score" | "mastery_10" | "teams">("game_score");
 
   const tvStemCls =
     tvScale === 2
@@ -194,25 +199,56 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
 
   const downloadMatchExcel = () => {
     if (!room) return;
-    const sorted = [...(room.players || [])].sort((a, b) => b.score - a.score);
+    const sorted = sortPlayersByRanking(
+      room.players || [],
+      rankingTab === "mastery_10" ? "mastery_10" : "game_score",
+      room.totalQuestions,
+      room.pacingMode
+    );
     const rows = [
-      ["Hạng", "Tên học sinh", "Linh vật", "Điểm số", "Số câu đúng", "Chuỗi đúng cao nhất", "Số mạng còn lại"],
-      ...sorted.map((p, idx) => [
-        idx + 1,
-        p.name,
-        getAvatarInfo(p.avatar).name,
-        p.score,
-        p.correctCount ?? 0,
-        p.streak,
-        p.lives ?? 3,
-      ]),
+      [
+        "Hạng",
+        "STT",
+        "Họ và tên",
+        "Tổ",
+        "Cấp độ",
+        "Điểm Thi Đấu",
+        "Điểm Thực Lực (Thang 10)",
+        "Tỷ lệ đúng (%)",
+        "Xếp loại",
+        "Số câu đúng",
+        "Tổng câu",
+        "Chuỗi đúng cao nhất",
+      ],
+      ...sorted.map((p, idx) => {
+        const m = computePlayerMastery(
+          p.correctCount ?? 0,
+          p.answeredCount ?? 0,
+          room.totalQuestions,
+          room.pacingMode
+        );
+        return [
+          idx + 1,
+          p.studentStt ?? "",
+          p.name,
+          p.teamId ? p.teamId.replace("team_", "Tổ ") : "",
+          `Lv.${p.level ?? 1} ${p.levelTitle || ""}`.trim(),
+          p.score,
+          m.score10,
+          `${m.accuracyPct}%`,
+          m.grade,
+          p.correctCount ?? 0,
+          m.denom,
+          p.maxStreak ?? p.streak ?? 0,
+        ];
+      }),
     ];
     const csvContent = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Bang_diem_game_${room.examTitle.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, "_")}_PIN_${pin}.csv`;
+    a.download = `Bang_diem_${room.examTitle.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, "_")}_PIN_${pin}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1584,9 +1620,20 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
   // ==========================================
   // VIEW 3: PODIUM & LEADERBOARD (Ended)
   // ==========================================
-  const top1 = playersList[0];
-  const top2 = playersList[1];
-  const top3 = playersList[2];
+  const rankedPlayers = sortPlayersByRanking(
+    playersList,
+    rankingTab === "mastery_10" ? "mastery_10" : "game_score",
+    room.totalQuestions,
+    room.pacingMode
+  );
+  const classSummary = computeClassMasterySummary(
+    playersList,
+    room.totalQuestions,
+    room.pacingMode
+  );
+  const top1 = rankedPlayers[0];
+  const top2 = rankedPlayers[1];
+  const top3 = rankedPlayers[2];
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-6 sm:p-12 space-y-8">
@@ -1745,45 +1792,160 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
         </div>
       )}
 
-      {/* Full Leaderboard Table */}
-      <div className="max-w-xl mx-auto w-full rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-2">
-        <h3 className="text-xs font-bold uppercase text-slate-400 mb-2">Bảng tổng sắp toàn lớp:</h3>
-        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-          {playersList.map((p, idx) => {
-            const av = getAvatarInfo(p.avatar);
-            return (
-              <div
-                key={p.id}
-                className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="w-5 text-center font-bold text-slate-400">#{idx + 1}</span>
-                  <span className="text-base">{av.emoji}</span>
-                  <span className="font-semibold text-slate-200">{p.name}</span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-700/50 text-[10px] font-bold text-emerald-300">
-                    Đúng {p.correctCount}/{(p.answeredCount ?? 0) || room.totalQuestions} (
-                    {(p.answeredCount ?? 0) > 0
-                      ? Math.round((p.correctCount / (p.answeredCount || 1)) * 100)
-                      : 0}
-                    %)
-                  </span>
-                  {room.mode === "bomb" && (
-                    <span className="flex items-center text-rose-400 text-[10px]">
-                      <Heart className="w-3 h-3 fill-rose-500 inline mr-0.5" /> {p.lives}
-                    </span>
-                  )}
-                  {room.mode === "cyber_gates" && (
-                    <span className="text-amber-300 text-[10px] font-bold">
-                      🔑 {p.crops}/5 Khiên
-                    </span>
-                  )}
-                </div>
-                <span className="font-mono font-bold text-amber-400">{p.score} điểm</span>
+      {/* Class Mastery Distribution & 3-Tab Ranking Switcher */}
+      <div className="max-w-4xl mx-auto w-full space-y-4">
+        {classSummary.total > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="p-3 rounded-2xl bg-slate-900 border border-indigo-500/40 text-center">
+              <div className="text-[11px] font-bold text-indigo-300 uppercase">ĐTB Thực Lực</div>
+              <div className="text-xl font-black font-mono text-white mt-0.5">
+                {classSummary.avgScore10} <span className="text-xs text-slate-400">/ 10</span>
               </div>
-            );
-          })}
+              <div className="text-[10px] text-slate-400">TB đúng {classSummary.avgAccuracyPct}%</div>
+            </div>
+            <div className="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 text-center">
+              <div className="text-[11px] font-bold text-emerald-300 uppercase">Giỏi (≥ 8.0)</div>
+              <div className="text-xl font-black font-mono text-emerald-300 mt-0.5">{classSummary.gioi} HS</div>
+              <div className="text-[10px] text-emerald-200/70">
+                {Math.round((classSummary.gioi / classSummary.total) * 100)}% lớp
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-sky-950/50 border border-sky-500/40 text-center">
+              <div className="text-[11px] font-bold text-sky-300 uppercase">Khá (6.5–7.9)</div>
+              <div className="text-xl font-black font-mono text-sky-300 mt-0.5">{classSummary.kha} HS</div>
+              <div className="text-[10px] text-sky-200/70">
+                {Math.round((classSummary.kha / classSummary.total) * 100)}% lớp
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-center">
+              <div className="text-[11px] font-bold text-amber-300 uppercase">Đạt (5.0–6.4)</div>
+              <div className="text-xl font-black font-mono text-amber-300 mt-0.5">{classSummary.dat} HS</div>
+              <div className="text-[10px] text-amber-200/70">
+                {Math.round((classSummary.dat / classSummary.total) * 100)}% lớp
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-rose-950/50 border border-rose-500/40 text-center col-span-2 sm:col-span-1">
+              <div className="text-[11px] font-bold text-rose-300 uppercase">Cần cố gắng</div>
+              <div className="text-xl font-black font-mono text-rose-300 mt-0.5">{classSummary.chuaDat} HS</div>
+              <div className="text-[10px] text-rose-200/70">Dưới 5.0 điểm</div>
+            </div>
+          </div>
+        )}
+
+        {/* 3-Mode Ranking Switcher */}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => setRankingTab("game_score")}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+              rankingTab === "game_score"
+                ? "bg-amber-500 text-slate-950 shadow-lg"
+                : "bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
+            }`}
+          >
+            🏆 Xếp theo Điểm Thi Đấu
+          </button>
+          <button
+            type="button"
+            onClick={() => setRankingTab("mastery_10")}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+              rankingTab === "mastery_10"
+                ? "bg-emerald-500 text-slate-950 shadow-lg"
+                : "bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
+            }`}
+          >
+            🎯 Xếp theo Điểm Thực Lực (Thang 10)
+          </button>
+          {room.teamMode && room.teamScores && room.teamScores.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setRankingTab("teams")}
+              className={`px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                rankingTab === "teams"
+                  ? "bg-indigo-500 text-white shadow-lg"
+                  : "bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
+              }`}
+            >
+              🚩 Bảng Tổng Sắp 4 Tổ
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Full Leaderboard Table */}
+      {rankingTab === "teams" && room.teamScores ? (
+        <div className="max-w-3xl mx-auto w-full rounded-2xl bg-slate-900 border border-indigo-500/40 p-5 space-y-3">
+          <h3 className="text-xs font-black uppercase tracking-wider text-indigo-300">
+            🚩 Bảng Tổng Sắp Thi Đua 4 Tổ:
+          </h3>
+          <div className="space-y-2.5">
+            {room.teamScores.map((t, i) => (
+              <div
+                key={t.id}
+                className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">{i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "4️⃣"}</span>
+                  <div>
+                    <div className="text-sm font-black text-white">{t.label}</div>
+                    <div className="text-xs text-slate-400">{t.memberCount} thành viên tham gia</div>
+                  </div>
+                </div>
+                <div className="text-xl font-mono font-black text-amber-300">{t.score} điểm</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="max-w-3xl mx-auto w-full rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-300">
+              {rankingTab === "mastery_10"
+                ? "🎯 Bảng Xếp Hạng Thực Lực Khảo Thí (Thang 10 BGD):"
+                : "🏆 Bảng Tổng Sắp Toàn Lớp:"}
+            </h3>
+            <span className="text-[11px] text-slate-400">{rankedPlayers.length} học sinh</span>
+          </div>
+          <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+            {rankedPlayers.map((p, idx) => {
+              const av = getAvatarInfo(p.avatar);
+              const m = computePlayerMastery(
+                p.correctCount ?? 0,
+                p.answeredCount ?? 0,
+                room.totalQuestions,
+                room.pacingMode
+              );
+              const peakStreak = p.maxStreak ?? p.streak ?? 0;
+              return (
+                <div
+                  key={p.id}
+                  className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="w-6 text-center font-black text-slate-300">
+                      {idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`}
+                    </span>
+                    <span className="text-base">{av.emoji}</span>
+                    <span className="font-bold text-white">{p.name}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/30 text-[10px] font-bold text-indigo-200">
+                      Lv.{p.level ?? 1}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${m.gradeCls}`}>
+                      {m.score10}/10 · {m.grade} ({p.correctCount}/{m.denom})
+                    </span>
+                    {peakStreak >= 2 && (
+                      <span className="text-[10px] font-bold text-orange-300">🔥×{peakStreak}</span>
+                    )}
+                  </div>
+                  <div className="font-mono font-black text-sm text-amber-300">
+                    {rankingTab === "mastery_10" ? `${m.score10} điểm (${p.score}đ)` : `${p.score} điểm`}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
