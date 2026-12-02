@@ -152,7 +152,7 @@ export function GameStageVisualizer({
           <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
             <span className="text-xl animate-bounce">🔔</span>
             <span>
-              Sàn Đấu Rung Chuông Vàng: {alive.length}/{players.length} thí sinh đang trụ trên sàn
+              Đấu Trường 100: {alive.length}/{players.length} thí sinh đang giữ vị trí trên sàn
             </span>
           </div>
           {eliminated.length > 0 && onRescueAll && (
@@ -203,7 +203,7 @@ export function GameStageVisualizer({
       <div className="p-4 rounded-2xl bg-slate-900/95 border border-blue-500/40 space-y-2.5">
         <div className="flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-blue-300">
           <span className="flex items-center gap-1.5">
-            <span>🏎️ Đường Đua F1 Đại Lộ Toán Học</span>
+            <span>🏁 Khởi Động Tốc Độ · Đường Đua Tri Thức</span>
           </span>
           <span className="text-[11px] text-amber-300">🏁 Đích: {maxScore} km</span>
         </div>
@@ -248,7 +248,7 @@ export function GameStageVisualizer({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-purple-300">
             <Gift className="w-4 h-4 text-amber-400" />
-            <span>Chiếc Hộp Bí Ẩn Bamboozle (16 Hộp Vật Phẩm · Cướp Điểm · Hoán Đổi · Khiên)</span>
+            <span>🎯 Ô Cửa Bí Mật (16 Ô Chiến Thuật{room.fairPlay ? " · ⚖️ Chế độ Công Bằng Học Thuật" : ""})</span>
           </div>
           {room.lastEventBanner && (
             <span className="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-200 text-xs font-black animate-bounce">
@@ -301,9 +301,9 @@ export function GameStageVisualizer({
       <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/75 via-slate-900 to-indigo-950/75 border border-cyan-500/40 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-cyan-300">
-            <span className="text-xl animate-bounce">🏰</span>
+            <span className="text-xl animate-bounce">🛡️</span>
             <span>
-              Thủ Thành Pháo Đài · Đợt Quái #{room.waveNumber ?? 1}
+              Vượt Chướng Ngại Vật · Đợt Thử Thách #{room.waveNumber ?? 1}
             </span>
           </div>
           <div className="flex items-center gap-2 text-xs font-bold">
@@ -352,8 +352,8 @@ export function GameStageVisualizer({
       <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/80 via-stone-900 to-yellow-950/70 border border-amber-500/40 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
-            <span className="text-xl animate-bounce">⛏️</span>
-            <span>Hầm Mỏ Đào Vàng Tri Thức · Gắp Kim Cương &amp; Túi Thần Kỳ</span>
+            <span className="text-xl animate-bounce">💎</span>
+            <span>Chinh Phục Đỉnh Cao · Định Tâm Mốc Thưởng</span>
           </div>
           <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
             {GOLD_MINE_VEINS.map((v) => (
@@ -394,8 +394,8 @@ export function GameStageVisualizer({
       <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-slate-900 to-amber-950/60 border border-emerald-500/40 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-            <span className="text-xl animate-bounce">🌾</span>
-            <span>Nông Trại Tri Thức Toàn Lớp · Mùa Vàng Bội Thu</span>
+            <span className="text-xl animate-bounce">🌱</span>
+            <span>Tích Lũy Kiến Thức Toàn Lớp · 4 Bậc Trưởng Thành</span>
           </div>
           <div className={`px-3 py-1 rounded-full border text-xs font-black flex items-center gap-1.5 ${weather.cls}`}>
             <span>{weather.icon}</span>
@@ -501,9 +501,9 @@ export function GameStageVisualizer({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 text-xs font-extrabold uppercase tracking-wider text-rose-300">
-            <span className={`text-2xl ${danger ? "animate-ping" : "animate-bounce"}`}>💣</span>
+            <span className={`text-2xl ${danger ? "animate-ping" : "animate-bounce"}`}>⏱️</span>
             <span>
-              Đảo Sinh Tồn · Vòng Bo Trí Tuệ: {alive.length}/{players.length} chiến binh trụ vững
+              Bản Lĩnh Phòng Thi: {alive.length}/{players.length} học sinh bảo toàn vị thế
             </span>
           </div>
           {eliminated.length > 0 && onRescueAll && (

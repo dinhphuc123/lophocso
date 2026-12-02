@@ -1,4 +1,5 @@
-import type { GameMode, RushPowerUpKind } from "./game-store";
+import type { GameMode, GamePacingMode, RushPowerUpKind } from "./game-store";
+import type { Question } from "./types";
 
 export interface GameCatalogItem {
   mode: GameMode;
@@ -6,6 +7,7 @@ export interface GameCatalogItem {
   name: string;
   shortName: string;
   badge: string;
+  pedagogyFit: string;
   tagline: string;
   howToPlay: string[];
   proTip: string;
@@ -14,128 +16,137 @@ export interface GameCatalogItem {
 export const GAME_CATALOG: Record<GameMode, GameCatalogItem> = {
   race: {
     mode: "race",
-    icon: "🏎️",
-    name: "Tốc Độ F1 — Đường Đua Tri Thức",
-    shortName: "Tốc Độ F1",
-    badge: "TỐC ĐỘ F1",
-    tagline: "Đường đua 6 làn xe F1 trực tiếp trên Tivi. Trả lời đúng liên tiếp kích hoạt lửa Nitro tăng tốc vượt mặt!",
+    icon: "🏁",
+    name: "Khởi Động Tốc Độ",
+    shortName: "Khởi Động Tốc Độ",
+    badge: "KHỞI ĐỘNG · PHẢN XẠ",
+    pedagogyFit: "Đầu giờ 5–7 phút · Câu Nhận biết – Thông hiểu",
+    tagline: "6 làn bứt tốc trực tiếp trên Tivi. Nắm chắc công thức nền tảng, giữ chuỗi đúng liên tiếp để bứt phá dẫn đầu.",
     howToPlay: [
-      "Đọc câu hỏi trên Tivi hoặc điện thoại và bấm đáp án nhanh nhất có thể.",
-      "Trả lời đúng càng nhanh, xe F1 càng tăng tốc mạnh và cộng điểm thưởng tốc độ.",
-      "Đúng liên tiếp từ 2 câu trở lên sẽ kích hoạt Chuỗi Nitro (Streak) bứt phá lên Top 1.",
+      "Đọc đề Toán và chốt đáp án chính xác trong thời gian quy định để tiến về vạch đích.",
+      "Trả lời đúng càng nhanh, điểm tốc độ cộng thêm càng cao.",
+      "Đúng liên tiếp từ 2 câu trở lên kích hoạt Chuỗi Tăng Tốc giúp vươn lên nhóm dẫn đầu.",
     ],
-    proTip: "Đừng bấm vội khi chưa đọc kỹ đề — giữ chuỗi đúng liên tiếp giúp vượt mặt nhanh hơn nhiều!",
+    proTip: "Độ chính xác quyết định chuỗi điểm — đọc chắc đề trước khi chạm đáp án!",
   },
   golden_bell: {
     mode: "golden_bell",
     icon: "🔔",
-    name: "Rung Chuông Vàng — Sàn Đấu Sinh Tồn",
-    shortName: "Rung Chuông Vàng",
-    badge: "CÓ PHAO CỨU TRỢ",
-    tagline: "Sàn đấu 50 ghế theo STT lớp. Trả lời sai tạm rời sàn, thầy/cô có thể tung Phao Cứu Trợ hồi sinh cả lớp!",
+    name: "Đấu Trường 100",
+    shortName: "Đấu Trường 100",
+    badge: "TỔNG ÔN · LOẠI TRỰC TIẾP",
+    pedagogyFit: "Ôn tập chương / HK · Đủ 3 dạng đề BGD 2025",
+    tagline: "Sàn đấu 50 vị trí theo STT lớp. Trả lời sai tạm rời sàn luyện tập, Giáo viên có Quyền Cứu Trợ Sư Phạm đưa cả lớp trở lại!",
     howToPlay: [
-      "Mỗi học sinh bắt đầu với 1 mạng sống trên sàn đấu 50 ghế.",
-      "Trả lời đúng để trụ lại vòng tiếp theo; trả lời sai sẽ chuyển sang chế độ Khán giả luyện tập.",
-      "Khi nhiều bạn rời sàn, thầy/cô có thể bấm nút Phao Cứu Trợ để hồi sinh toàn bộ lớp!",
+      "Mỗi thí sinh giữ 1 vị trí chính thức trên sàn đấu theo số thứ tự lớp.",
+      "Trả lời đúng để đi tiếp; nếu sai, em chuyển sang Chế độ Tự Luyện trên điện thoại.",
+      "Giáo viên có thể kích hoạt Quyền Cứu Trợ Sư Phạm để khôi phục quyền thi đấu cho toàn lớp.",
     ],
-    proTip: "Ngay cả khi tạm rời sàn, em vẫn có thể bấm thử đáp án ở chế độ Khán giả để sẵn sàng khi được cứu trợ.",
+    proTip: "Khi tạm rời sàn, hãy tiếp tục giải nháp và bấm thử trên điện thoại để sẵn sàng quay lại bất cứ lúc nào.",
   },
   mystery_box: {
     mode: "mystery_box",
-    icon: "🎁",
-    name: "Kho Báu Bí Ẩn — Lật Kèo Đổi Điểm",
-    shortName: "Kho Báu Bí Ẩn",
-    badge: "LẬT KÈO BẤT NGỜ",
-    tagline: "Trả lời đúng để mở Hộp Kho Báu: +300đ, Nhân đôi, Khiên bảo vệ, Cướp 25% hoặc Đổi điểm đầy kịch tính!",
+    icon: "🎯",
+    name: "Ô Cửa Bí Mật",
+    shortName: "Ô Cửa Bí Mật",
+    badge: "NGOẠI KHÓA · LẬT TÌNH THẾ",
+    pedagogyFit: "Tiết sinh hoạt / Ôn nhẹ nhàng · Câu NB – TH",
+    tagline: "Giải đúng câu Toán để mở 1 trong 16 Ô Cửa điểm thưởng. Khi bật Công Bằng Học Thuật, mọi ô đều là phần thưởng tích cực!",
     howToPlay: [
-      "Mỗi câu trả lời đúng tặng em 1 lượt mở Hộp Kho Báu bí mật ngay trên màn hình.",
-      "Bên trong hộp có thể là điểm thưởng lớn (+200, +300), Nhân đôi câu sau, Khiên bảo vệ hoặc Cướp điểm.",
-      "Cẩn thận với Hộp Bom (-20% điểm) — nếu đang có Khiên, em sẽ tự động chặn được Bom và Cướp điểm!",
+      "Mỗi câu trả lời đúng trao cho em 1 quyền mở Ô Cửa Bí Mật trên màn hình.",
+      "Ô cửa chứa các mốc thưởng (+200đ, +300đ, Nhân đôi ×2, Khiên bảo hộ hoặc Đổi thế trận).",
+      "Nếu Thầy/Cô bật chế độ Công Bằng Học Thuật, toàn bộ hiệu ứng trừ/đổi điểm được chuyển thành điểm thưởng khuyến khích.",
     ],
-    proTip: "Chưa đến câu cuối cùng thì chưa ai chắc chắn thắng — hãy giữ vững tinh thần để lật kèo!",
+    proTip: "Tập trung giải đúng câu Toán trước — chỉ người làm đúng mới có quyền mở ô cửa!",
   },
   arena: {
     mode: "arena",
     icon: "⚔️",
-    name: "Đại Chiến Boss — Nhập Vai 3 Hệ",
-    shortName: "Nhập Vai Hạ Boss",
-    badge: "NHẬP VAI RPG",
-    tagline: "Chọn Kiếm Sĩ, Pháp Sư hoặc Y Sư hợp sức công kích Rồng Hắc Long (Cuồng Nộ khi máu < 40%). Ai sát thương cao nhất đạt MVP!",
+    name: "Hợp Lực Chinh Phục",
+    shortName: "Hợp Lực Chinh Phục",
+    badge: "LUYỆN ĐỀ KHÓ · VD–VDC",
+    pedagogyFit: "Chuyên đề Vận dụng – Vận dụng cao · Hợp tác 3 nhóm",
+    tagline: "Cả lớp chia làm 3 vai trò chuyên môn (Tiên Phong · Giải Thuật · Hỗ Trợ) cùng giải quyết mục tiêu điểm chung của toàn lớp!",
     howToPlay: [
-      "Chọn 1 trong 3 hệ ở Phòng chờ: ⚔️ Kiếm Sĩ (chí mạng nhanh), 🧙 Pháp Sư (nổ phép chuỗi), 💚 Y Sư (buff điểm đồng đội).",
-      "Mỗi câu đúng trừ thẳng máu Boss trên Tivi; khi máu Boss dưới 40% sẽ bước vào pha Cuồng Nộ kịch tính.",
-      "Cả lớp thắng khi hạ gục Boss trước câu cuối — người đóng góp cao nhất giành danh hiệu MVP!",
+      "Chọn 1 trong 3 vai trò ở Phòng chờ: ⚔️ Tiên Phong (thưởng giải nhanh), 🧙 Giải Thuật (thưởng chuỗi đúng), 💚 Hỗ Trợ (cộng điểm khích lệ bạn yếu hơn).",
+      "Mỗi câu giải đúng đóng góp trực tiếp vào Thanh Mục Tiêu Chinh Phục của cả lớp trên Tivi.",
+      "Khi vượt 60% chặng đường, thử thách chuyển sang Pha Nước Rút đòi hỏi cả lớp tập trung cao độ.",
     ],
-    proTip: "Kết hợp đủ cả Kiếm Sĩ, Pháp Sư và Y Sư trong lớp giúp kéo điểm đồng đội và hạ Boss cực nhanh!",
-  },
-  bomb: {
-    mode: "bomb",
-    icon: "💣",
-    name: "Đảo Sinh Tồn — Vòng Bo Trí Tuệ",
-    shortName: "Đảo Sinh Tồn",
-    badge: "SINH TỒN 3 TIM",
-    tagline: "Khởi đầu 3 Trái Tim ❤️❤️❤️, Vòng Bo thu hẹp dần thời gian ở Chặng 2–3, đạt Chuỗi ×3 tự nhặt Túi Cứu Thương hồi +1 Tim!",
-    howToPlay: [
-      "Mỗi chiến binh có 3 Trái Tim; trả lời sai hoặc hết giờ khi Vòng Bo khép lại sẽ mất 1 Tim.",
-      "Sang Chặng 2 và Chặng 3, Vòng Bo thu hẹp làm đồng hồ đếm ngược nhanh hơn đòi hỏi bản lĩnh.",
-      "Đúng liên tiếp 3 câu được nhặt 🩹 Túi Cứu Thương (+1 Tim); nếu hết tim vẫn được Luyện tập chờ Thầy/Cô Cứu trợ!",
-    ],
-    proTip: "Khi còn 1 Tim, hãy đọc thật chắc để kiếm Chuỗi ×3 tự hồi máu trở lại cuộc đua!",
-  },
-  cyber_gates: {
-    mode: "cyber_gates",
-    icon: "🛡️",
-    name: "Giải Mã 5 Cổng An Ninh Số",
-    shortName: "5 Cổng An Ninh",
-    badge: "KHÁM PHÁ",
-    tagline: "Mở khóa 5 khiên bảo vệ qua các tình huống thực tế.",
-    howToPlay: [
-      "Đọc tình huống và dùng Kính Lúp Manh Mối nếu cần gợi ý.",
-      "Trả lời đúng từng cổng để mở khóa đủ 5 Khiên An Ninh.",
-    ],
-    proTip: "Bấm nút Kính Lúp Manh Mối khi gặp câu hỏi tình huống khó.",
+    proTip: "Vai trò Hỗ Trợ giúp nâng mặt bằng điểm cả lớp để không bạn nào bị bỏ lại phía sau ở đề khó!",
   },
   farm: {
     mode: "farm",
-    icon: "🌾",
-    name: "Nông Trại Tri Thức — Mùa Vàng Bội Thu",
-    shortName: "Nông Trại Tri Thức",
-    badge: "NUÔI CÂY ×10 LÃI",
-    tagline: "Trả lời đúng giúp cây lớn qua 4 cấp (Mầm ➔ Lúa Vàng ➔ Dâu Tây ➔ Táo Kim Cương), canh Mưa Vàng ×2 để thu hoạch bùng nổ!",
+    icon: "🌱",
+    name: "Tích Lũy Kiến Thức",
+    shortName: "Tích Lũy Kiến Thức",
+    badge: "CỦNG CỐ BÀI MỚI · LÃI KÉP",
+    pedagogyFit: "Củng cố sau bài giảng · Rèn tính kiên trì & chính xác",
+    tagline: "Mỗi câu đúng bồi đắp thành quả qua 4 bậc (Khởi Mầm ➔ Vững Gốc ➔ Kết Trái ➔ Mùa Vàng +1200đ), nhân đôi ở Chặng Thuận Lợi!",
     howToPlay: [
-      "Mỗi câu trả lời đúng giúp nông sản trên ruộng tiến hóa lên cấp cao hơn (giá trị tăng gấp 10 lần từ +120đ lên +1200đ).",
-      "Em tự quyết định chiến thuật: Thu hoạch ăn chắc ngay hoặc nuôi tiếp chờ 🌧️ Mưa Vàng Phù Sa (nhân ×2 tiền thu hoạch)!",
-      "Dựng 🎎 Bù Nhìn Bảo Vệ (150đ hoặc miễn phí khi đạt Chuỗi ×3) để chặn đứng 🦗 Bão Châu Chấu bảo vệ mùa màng.",
+      "Trả lời đúng giúp mức tích lũy của em thăng 4 bậc liên tiếp (từ +120đ lên tới +1200đ).",
+      "Em chủ động chọn: Chốt điểm an toàn ngay hoặc tích lũy tiếp chờ Chặng Nhân Đôi (×2 điểm chốt).",
+      "Đạt Chuỗi 3 câu đúng liên tiếp được cấp Lá Chắn Bảo Toàn miễn phí giúp giữ vững bậc tích lũy.",
     ],
-    proTip: "Giữ cây lên Táo Kim Cương (+1200đ) và thu hoạch đúng lúc Mưa Vàng Phù Sa sẽ mang về +2400đ chỉ trong 1 cú chạm!",
+    proTip: "Kiên trì giải đúng 4 câu liên tiếp và chốt điểm đúng nhịp Nhân Đôi mang lại hiệu suất tối đa (+2400đ)!",
+  },
+  bomb: {
+    mode: "bomb",
+    icon: "⏱️",
+    name: "Bản Lĩnh Phòng Thi",
+    shortName: "Bản Lĩnh Phòng Thi",
+    badge: "RÈN TÂM LÝ · QUẢN LÝ GIỜ",
+    pedagogyFit: "Rèn tốc độ & tâm lý phòng thi · Tự động bảo vệ giờ câu VD–VDC",
+    tagline: "3 Quyền Bảo Toàn ❤️❤️❤️, rèn phản xạ phân bổ thời gian qua 3 chặng (câu VD/VDC & Đúng-Sai luôn được giữ đủ giờ làm nháp).",
+    howToPlay: [
+      "Mỗi học sinh có 3 Quyền Bảo Toàn; trả lời sai hoặc quá giờ sẽ giảm 1 quyền.",
+      "Ở các câu cơ bản, nhịp đồng hồ tăng dần qua từng chặng; riêng câu VD/VDC luôn được bảo vệ đủ thời gian suy nghĩ.",
+      "Giải đúng liên tiếp 3 câu được khôi phục +1 Quyền Bảo Toàn để duy trì vị thế đến cuối bài.",
+    ],
+    proTip: "Phân bổ thời gian tỉnh táo như trong phòng thi thật: câu nhận biết chốt gọn, câu vận dụng nháp chắc!",
   },
   tower_defense: {
     mode: "tower_defense",
-    icon: "🏰",
-    name: "Thủ Thành Pháo Đài — Hợp Nhất 3 Hệ",
-    shortName: "Thủ Thành Pháo Đài",
-    badge: "MERGE TOWER TD",
-    tagline: "Chọn Tháp Băng ❄️, Hỏa Pháo 🔥 hoặc Lôi Điện ⚡; làm đúng câu Toán hợp nhất Tháp Lv.1➔4 chặn Đợt Quái bảo vệ Thành Trì Lớp Học!",
+    icon: "🛡️",
+    name: "Vượt Chướng Ngại Vật",
+    shortName: "Vượt Chướng Ngại Vật",
+    badge: "PHÒNG TUYẾN LỚP HỌC",
+    pedagogyFit: "Ôn tập đồng đều cả lớp · Nâng cao trách nhiệm tập thể",
+    tagline: "Mỗi câu đúng nâng cấp Lá Chắn Tri Thức (Cấp 1➔4) bảo vệ Điểm Bền Vững 1000 HP của tập thể lớp qua từng đợt thử thách!",
     howToPlay: [
-      "Chọn chuyên môn Tháp ở Phòng chờ: ❄️ Tháp Băng (giảm sát thương quái), 🔥 Hỏa Pháo (nổ lan), ⚡ Lôi Điện (bắn tỉa nhanh).",
-      "Mỗi câu đúng giúp Tháp của em Hợp Nhất nâng cấp từ Lv.1 ➔ Lv.4, bắn hạ quái và cộng thưởng theo cấp Tháp.",
-      "Nếu nhiều bạn trả lời sai, quái vật lọt qua sẽ trừ Độ Bền Thành Trì (1000 HP) — giữ Thành đứng vững đến câu cuối để toàn thắng!",
+      "Chọn hướng chuyên sâu ở Phòng chờ: ❄️ Điều Hòa (giảm mất điểm tập thể), 🔥 Bứt Phá (+25đ), ⚡ Tinh Thông (+35đ khi giải nhanh).",
+      "Mỗi câu đúng nâng cấp Lá Chắn cá nhân từ Cấp 1 lên Cấp 4; câu bỏ trống hoặc sai làm hao hụt Điểm Bền Vững của lớp.",
+      "Cả lớp đạt mục tiêu xuất sắc khi bảo toàn Điểm Bền Vững trên 0 sau toàn bộ đề thi.",
     ],
-    proTip: "Lớp có ít nhất 2–3 bạn xây ❄️ Tháp Băng sẽ làm chậm cả đàn quái, giảm mạnh máu Thành bị mất khi câu Toán khó!",
+    proTip: "Tinh thần tập thể là chìa khóa: nhóm học khá chọn hệ ❄️ Điều Hòa sẽ giảm tới 60% rủi ro mất điểm cho cả lớp!",
   },
   gold_miner: {
     mode: "gold_miner",
-    icon: "⛏️",
-    name: "Đào Vàng Tri Thức — Ngoạm Kim Cương",
-    shortName: "Đào Vàng Tri Thức",
-    badge: "THẢ MÓC KỸ NĂNG",
-    tagline: "Trả lời đúng câu Toán nhận lượt thả Móc Câu Đung Đưa gắp 💎 Kim Cương (+500đ), 🪙 Vàng Lớn (+300đ) hoặc 🧧 Túi Thần Kỳ!",
+    icon: "💎",
+    name: "Chinh Phục Đỉnh Cao",
+    shortName: "Chinh Phục Đỉnh Cao",
+    badge: "TĂNG TỐC · ĐỊNH TÂM",
+    pedagogyFit: "Luyện tập 15 phút giữa tiết · Tạo hứng khởi tức thì",
+    tagline: "Giải đúng câu Toán mở quyền Định Tâm ngắm mốc thưởng Kim Cương (+500đ) trong 2 giây — vừa rèn Toán vừa rèn sự điềm tĩnh!",
     howToPlay: [
-      "Mỗi câu Toán trả lời đúng tặng em 1 lượt Thả Ngoạm ở Hầm Mỏ Mini ngay trên điện thoại.",
-      "Quan sát kim móc câu đung đưa trái-phải và chạm đúng thời điểm để gắp trúng 💎 Kim Cương ở chính giữa (+500đ)!",
-      "Cẩn thận góc lệch trúng 🪨 Đá Quặng (+80đ) hoặc thử vận may với 🧧 Túi Thần Kỳ (nổ hũ tới +450đ)!",
+      "Chỉ khi giải đúng câu Toán, em mới nhận được 1 lượt bấm Định Tâm nhận thưởng.",
+      "Quan sát kim chỉ hướng và chạm đúng vạch trung tâm 💎 (+500đ) trong 1 nhịp duy nhất.",
+      "Ngay sau 1 giây chốt thưởng, màn hình quay lại sẵn sàng cho câu Toán tiếp theo không gây xao nhãng.",
     ],
-    proTip: "Canh kim móc vừa lướt tới vạch giữa 💎 Kim Cương rồi chạm dứt khoát để ẵm trọn +500đ!",
+    proTip: "Giữ nhịp thở bình tĩnh sau khi giải xong câu Toán để chạm trúng tâm +500đ!",
+  },
+  cyber_gates: {
+    mode: "cyber_gates",
+    icon: "🔐",
+    name: "Giải Mã 5 Chuyên Đề",
+    shortName: "Giải Mã Chuyên Đề",
+    badge: "TÌNH HUỐNG THỰC TẾ",
+    pedagogyFit: "Toán thực tế & tư duy mô hình hóa",
+    tagline: "Mở khóa 5 mốc kiến thức qua chuỗi bài toán thực tiễn có gợi ý từng bước.",
+    howToPlay: [
+      "Đọc bài toán thực tế và mở Gợi Ý Tư Duy nếu cần định hướng công thức.",
+      "Hoàn thành từng mốc để thu thập trọn bộ 5 Chứng Nhận Chuyên Đề.",
+    ],
+    proTip: "Tận dụng khung Gợi Ý Tư Duy ở các bài toán mô hình hóa thực tế dài.",
   },
 };
 
@@ -145,23 +156,23 @@ export const POWERUP_INFO: Record<
 > = {
   double: {
     icon: "⚡",
-    name: "Nhân Đôi x2",
+    name: "Nhân Đôi ×2",
     desc: "Nhân đôi số điểm nhận được ở câu trả lời đúng tiếp theo.",
   },
   shield: {
     icon: "🛡️",
-    name: "Khiên Bảo Vệ",
-    desc: "Chặn 1 lần bị cướp điểm hoặc dính hiệu ứng xấu từ đối thủ.",
+    name: "Lá Chắn Bảo Toàn",
+    desc: "Bảo vệ điểm số của em trước mọi biến động trong trận.",
   },
   steal_15: {
-    icon: "🏴‍☠️",
-    name: "Cướp 15% Điểm",
-    desc: "Lấy ngay 15% điểm của người đang dẫn đầu bảng xếp hạng.",
+    icon: "🎯",
+    name: "Bứt Tốc Nhóm Đầu",
+    desc: "Rút ngắn khoảng cách điểm với vị trí dẫn đầu (hoặc +150đ ở chế độ Công Bằng).",
   },
   freeze: {
     icon: "❄️",
-    name: "Đóng Băng",
-    desc: "Làm chậm đối thủ dẫn đầu trong vài giây để em bứt tốc vượt lên.",
+    name: "Nhịp Dừng Chiến Thuật",
+    desc: "Tạo lợi thế nhịp độ 5 giây (hoặc kích hoạt Nhân Đôi ở chế độ Công Bằng).",
   },
 };
 
@@ -170,4 +181,56 @@ export function getGameCatalogItem(mode?: string | null): GameCatalogItem {
     return GAME_CATALOG[mode as GameMode];
   }
   return GAME_CATALOG.race;
+}
+
+export interface ExamGameRecommendation {
+  recommendedMode: GameMode;
+  recommendedPacing: GamePacingMode;
+  recommendedFairPlay: boolean;
+  hardCount: number;
+  tfCount: number;
+  reason: string;
+}
+
+/**
+ * Analyzes an exam's question levels & types to recommend the optimal THPT academic stage,
+ * pacing mode, and Fair-Play setting so teachers never accidentally rush VD/VDC math problems.
+ */
+export function recommendStageForExam(questions: Question[] = []): ExamGameRecommendation {
+  const playable = questions.filter((q) => q.type !== "essay");
+  const total = playable.length || 1;
+  const hardCount = playable.filter((q) => q.level === "VD" || q.level === "VDC").length;
+  const tfCount = playable.filter((q) => q.type === "true_false").length;
+  const hardRatio = (hardCount + tfCount) / total;
+
+  if (hardCount >= 3 || hardRatio >= 0.35) {
+    return {
+      recommendedMode: "arena",
+      recommendedPacing: "untimed",
+      recommendedFairPlay: true,
+      hardCount,
+      tfCount,
+      reason: `Đề có ${hardCount} câu VD/VDC và ${tfCount} câu Đúng/Sai — nên dùng "⚔️ Hợp Lực Chinh Phục" + Nhịp Không đếm ngược + Công Bằng Học Thuật để học sinh nháp sâu.`,
+    };
+  }
+
+  if (tfCount >= 2 || total >= 12) {
+    return {
+      recommendedMode: "golden_bell",
+      recommendedPacing: "synchronized",
+      recommendedFairPlay: true,
+      hardCount,
+      tfCount,
+      reason: `Đề tổng ôn ${playable.length} câu (${tfCount} câu Đúng/Sai) — hợp nhất với "🔔 Đấu Trường 100" Đồng bộ từng câu để Thầy/Cô chốt lời giải trực tiếp.`,
+    };
+  }
+
+  return {
+    recommendedMode: "race",
+    recommendedPacing: "synchronized",
+    recommendedFairPlay: false,
+    hardCount,
+    tfCount,
+    reason: `Đề gọn ${playable.length} câu nền tảng — rất hợp bật "🏁 Khởi Động Tốc Độ" hoặc "🛡️ Vượt Chướng Ngại Vật" để khuấy động cả lớp!`,
+  };
 }

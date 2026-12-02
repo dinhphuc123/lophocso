@@ -1676,7 +1676,9 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           >
             <span className="text-3xl animate-bounce">{getAvatarInfo(top2.avatar).emoji}</span>
             <div className="text-xs font-bold text-slate-300 line-clamp-1">{top2.name}</div>
-            <div className="text-xs font-mono text-amber-300">{top2.score} đ</div>
+            <div className="text-xs font-mono text-amber-300">
+              {top2.score} đ · {top2.correctCount}/{(top2.answeredCount ?? 0) || room.totalQuestions} câu
+            </div>
             <div className="w-full h-32 bg-gradient-to-t from-slate-800 to-slate-700 rounded-t-2xl border-t-4 border-slate-400 flex items-center justify-center font-black text-2xl text-slate-300 shadow-lg">
               2
             </div>
@@ -1693,7 +1695,9 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
             <Crown className="w-8 h-8 text-amber-400 animate-bounce" />
             <span className="text-4xl animate-pulse">{getAvatarInfo(top1.avatar).emoji}</span>
             <div className="text-sm font-black text-amber-300 line-clamp-1">{top1.name}</div>
-            <div className="text-xs font-mono text-amber-200 font-bold">{top1.score} đ</div>
+            <div className="text-xs font-mono text-amber-200 font-bold">
+              {top1.score} đ · {top1.correctCount}/{(top1.answeredCount ?? 0) || room.totalQuestions} câu
+            </div>
             <div className="w-full h-44 bg-gradient-to-t from-amber-600 to-amber-500 rounded-t-2xl border-t-4 border-amber-300 flex items-center justify-center font-black text-4xl text-white shadow-xl shadow-amber-500/20">
               1
             </div>
@@ -1709,7 +1713,9 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
           >
             <span className="text-3xl animate-bounce">{getAvatarInfo(top3.avatar).emoji}</span>
             <div className="text-xs font-bold text-amber-700 line-clamp-1">{top3.name}</div>
-            <div className="text-xs font-mono text-amber-300">{top3.score} đ</div>
+            <div className="text-xs font-mono text-amber-300">
+              {top3.score} đ · {top3.correctCount}/{(top3.answeredCount ?? 0) || room.totalQuestions} câu
+            </div>
             <div className="w-full h-24 bg-gradient-to-t from-amber-950 to-amber-900 rounded-t-2xl border-t-4 border-amber-700 flex items-center justify-center font-black text-2xl text-amber-600 shadow-lg">
               3
             </div>
@@ -1754,6 +1760,13 @@ export default function GameHostPage({ params }: { params: Promise<{ pin: string
                   <span className="w-5 text-center font-bold text-slate-400">#{idx + 1}</span>
                   <span className="text-base">{av.emoji}</span>
                   <span className="font-semibold text-slate-200">{p.name}</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-700/50 text-[10px] font-bold text-emerald-300">
+                    Đúng {p.correctCount}/{(p.answeredCount ?? 0) || room.totalQuestions} (
+                    {(p.answeredCount ?? 0) > 0
+                      ? Math.round((p.correctCount / (p.answeredCount || 1)) * 100)
+                      : 0}
+                    %)
+                  </span>
                   {room.mode === "bomb" && (
                     <span className="flex items-center text-rose-400 text-[10px]">
                       <Heart className="w-3 h-3 fill-rose-500 inline mr-0.5" /> {p.lives}

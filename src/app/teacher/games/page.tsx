@@ -25,7 +25,7 @@ import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
 import { CYBER_GATES_PACKS } from "@/lib/cyber-gates-presets";
 import { inferQuestionTimeSec } from "@/lib/question-timer";
-import { GAME_CATALOG, getGameCatalogItem } from "@/lib/game-catalog";
+import { GAME_CATALOG, getGameCatalogItem, recommendStageForExam } from "@/lib/game-catalog";
 
 const VALID_MODES: GameMode[] = [
   "golden_bell",
@@ -57,6 +57,7 @@ function GamesContent() {
   const [pacingMode, setPacingMode] = useState<GamePacingMode>("synchronized");
   const [rushDurationMin, setRushDurationMin] = useState<number>(5);
   const [teamMode, setTeamMode] = useState<boolean>(false);
+  const [fairPlay, setFairPlay] = useState<boolean>(true);
   const [questionTimers, setQuestionTimers] = useState<Record<string, number>>({});
   const [showTimerEditor, setShowTimerEditor] = useState(false);
 
@@ -137,6 +138,7 @@ function GamesContent() {
           pacingMode: controlMode === "mobile_pin" ? pacingMode : pacingMode === "untimed" ? "untimed" : "synchronized",
           rushDurationSec: rushDurationMin * 60,
           teamMode: controlMode === "mobile_pin" ? teamMode : false,
+          fairPlay,
           className: selectedClassName || undefined,
           questionTimers,
         }),
@@ -179,13 +181,13 @@ function GamesContent() {
             <span>Kho đề thi</span>
           </Link>
           <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground flex flex-wrap items-center gap-2.5">
-            <span>🎮 Trung Tâm Game Lớp Học</span>
+            <span>🏛️ Trung Tâm Đấu Trường Học Thuật THPT</span>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800">
-              V2 CHUẨN QUỐC TẾ
+              CHUẨN SƯ PHẠM BGD 2025
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            8 sân khấu đỉnh cao (Đua Xe · Chuông Vàng · Kho Báu · Nhập Vai Boss · Nông Trại · Đảo Sinh Tồn · Thủ Thành · Đào Vàng) · PIN/QR · Plickers · 4 Tổ Tivi.
+            8 hình thức tổ chức tiết học chuyên nghiệp · Tự động bảo vệ giờ làm nháp câu VD–VDC · Đánh giá kép Điểm thi đấu &amp; Thực lực (%).
           </p>
         </div>
       </div>
@@ -274,26 +276,75 @@ function GamesContent() {
           {/* 2. Choose 5 THPT Stages */}
           <div className="space-y-3">
             <label className="text-sm font-bold text-foreground block">
-              2. Chọn sân khấu trò chơi Toán THPT:
+              2. Chọn hình thức tổ chức hoạt động học thuật THPT:
             </label>
-            {controlMode === "mobile_pin" && (
-              <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 cursor-pointer">
+
+            {/* Smart THPT Pedagogical Advisor based on selected exam */}
+            {activeExamObj && (() => {
+              const rec = recommendStageForExam(activeExamObj.questions);
+              const recInfo = getGameCatalogItem(rec.recommendedMode);
+              return (
+                <div className="p-3.5 rounded-2xl border border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/25 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 flex-1 min-w-[240px]">
+                    <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
+                      ✨ Gợi ý Sư phạm tự động cho đề &quot;{activeExamObj.title}&quot;:
+                    </div>
+                    <div className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {rec.reason}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMode(rec.recommendedMode);
+                      setPacingMode(rec.recommendedPacing);
+                      setFairPlay(rec.recommendedFairPlay);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer shrink-0"
+                  >
+                    Áp dụng ({recInfo.icon} {recInfo.shortName})
+                  </button>
+                </div>
+              );
+            })()}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {controlMode === "mobile_pin" && (
+                <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-extrabold text-indigo-800 dark:text-indigo-200">
+                      🚩 Chế độ Thi Đấu 4 Tổ (Tổ 1 – Tổ 4)
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Điểm cá nhân cộng dồn vào Tổng điểm Tổ trên màn chiếu Tivi.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={teamMode}
+                    onChange={(e) => setTeamMode(e.target.checked)}
+                    className="w-5 h-5 accent-indigo-600 cursor-pointer shrink-0"
+                  />
+                </label>
+              )}
+
+              <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-amber-300/80 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/25 cursor-pointer">
                 <div>
-                  <div className="text-xs font-extrabold text-indigo-800 dark:text-indigo-200">
-                    🚩 Bật chế độ Đấu 4 Tổ trên Điện thoại (Tổ 1 – Tổ 4)
+                  <div className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                    ⚖️ Chế độ Công Bằng Học Thuật (Khuyên bật khi Ôn thi / Dự giờ)
                   </div>
                   <div className="text-[11px] text-muted-foreground">
-                    Học sinh tự chọn Tổ khi vào phòng PIN; điểm từng em cộng dồn vào Tổng điểm Tổ trên màn chiếu TV.
+                    Tắt mọi hiệu ứng Cướp điểm / Hoán đổi điểm / Đóng băng bạn học; chỉ giữ thưởng nỗ lực làm đúng.
                   </div>
                 </div>
                 <input
                   type="checkbox"
-                  checked={teamMode}
-                  onChange={(e) => setTeamMode(e.target.checked)}
-                  className="w-5 h-5 accent-indigo-600 cursor-pointer shrink-0"
+                  checked={fairPlay}
+                  onChange={(e) => setFairPlay(e.target.checked)}
+                  className="w-5 h-5 accent-amber-600 cursor-pointer shrink-0"
                 />
               </label>
-            )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div
                 onClick={() => handleSelectMode("race")}
@@ -477,10 +528,13 @@ function GamesContent() {
               const info = getGameCatalogItem(selectedMode);
               return (
                 <div className="p-4 sm:p-5 rounded-2xl bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/60 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs sm:text-sm font-extrabold text-blue-900 dark:text-blue-200">
-                      📖 Hướng dẫn cách chơi: {info.icon} {info.name}
+                      📖 Thể lệ &amp; Phương pháp tổ chức: {info.icon} {info.name}
                     </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-600/10 border border-blue-400/40 text-[11px] font-bold text-blue-800 dark:text-blue-200">
+                      🎯 {info.pedagogyFit}
+                    </span>
                   </div>
                   <ol className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-decimal list-inside">
                     {info.howToPlay.map((step, i) => (

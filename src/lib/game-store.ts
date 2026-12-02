@@ -84,6 +84,7 @@ export interface RoomCreateOptions {
   pacingMode?: GamePacingMode;
   rushDurationSec?: number;
   teamMode?: boolean;
+  fairPlay?: boolean;
   className?: string;
   initialRoster?: Array<{ stt: number; name: string }>;
   questionTimers?: Record<string, number>;
@@ -145,6 +146,7 @@ export interface GameRoom {
   rushDurationSec?: number;
   rushStartedAt?: number;
   teamMode?: boolean;
+  fairPlay?: boolean;
   isLocked?: boolean;
   questionStats?: Record<number, { correct: number; wrong: number }>;
   state: RoomState;
@@ -221,6 +223,7 @@ export interface RoomView {
   pacingMode: GamePacingMode;
   rushDurationSec?: number;
   teamMode?: boolean;
+  fairPlay?: boolean;
   isLocked: boolean;
   teamScores?: TeamScoreSummary[];
   hardestQuestions?: HardestQuestionSummary[];

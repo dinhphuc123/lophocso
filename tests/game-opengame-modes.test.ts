@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GameRoomEngine } from "../src/lib/core/game-engine";
 import { MemoryRoomAdapter } from "../src/lib/redis-adapter";
+import { recommendStageForExam } from "../src/lib/game-catalog";
 import type { Exam } from "../src/lib/types";
 
 const EXAM_3Q: Exam = {
@@ -116,4 +117,59 @@ test("gold_miner: correct answer grants pendingHooks, reelGoldMine awards Diamon
   assert.equal(reel.room.players[miner.player.id].pendingHooks, 0);
   assert.equal(reel.room.players[miner.player.id].minedCount, 1);
   assert.equal(reel.room.players[miner.player.id].score, scoreBeforeReel + 500);
+});
+
+test("thpt-pedagogy: Fair-Play disables stealing/bombs, VD/VDC timers never shrink in Survival, and Advisor detects hard exams", async () => {
+  const hardExam: Exam = {
+    ...EXAM_3Q,
+    id: "exam_hard_vdc",
+    questions: [
+      { ...EXAM_3Q.questions[0], id: "h1", level: "NB", timeLimitSec: 40 },
+      { ...EXAM_3Q.questions[1], id: "h2", level: "VD", timeLimitSec: 60 },
+      { ...EXAM_3Q.questions[2], id: "h3", level: "VDC", timeLimitSec: 60 },
+    ],
+  };
+
+  const rec = recommendStageForExam(hardExam.questions);
+  assert.equal(rec.recommendedMode, "arena");
+  assert.equal(rec.recommendedPacing, "untimed");
+  assert.equal(rec.recommendedFairPlay, true);
+
+  const adapter = new MemoryRoomAdapter();
+  const engine = new GameRoomEngine(() => adapter);
+  const survRoom = engine.buildRoomFromExam(hardExam, "bomb", {
+    controlMode: "mobile_pin",
+    pacingMode: "synchronized",
+    fairPlay: true,
+  });
+  survRoom.pin = "663300";
+  await adapter.save(survRoom);
+
+  const p1 = await engine.joinRoom(survRoom.pin, "Học Sinh Giỏi", "fox");
+  const p2 = await engine.joinRoom(survRoom.pin, "Học Sinh Khá", "owl");
+  await engine.controlRoom(survRoom.pin, "start");
+
+  await engine.submitAnswer(survRoom.pin, p1.player.id, 0, "A");
+  await engine.submitAnswer(survRoom.pin, p2.player.id, 0, "A");
+  const q1Room = await engine.controlRoom(survRoom.pin, "next");
+  // Q1 is VD -> guaranteed >= 90s even in Stage 2 Survival!
+  assert.ok(q1Room.timeLimitSec >= 90, `VD timer should be >= 90s, got ${q1Room.timeLimitSec}`);
+
+  await engine.submitAnswer(survRoom.pin, p1.player.id, 1, "A");
+  await engine.submitAnswer(survRoom.pin, p2.player.id, 1, "A");
+  const q2Room = await engine.controlRoom(survRoom.pin, "next");
+  // Q2 is VDC -> guaranteed >= 120s even in Stage 3 Survival!
+  assert.ok(q2Room.timeLimitSec >= 120, `VDC timer should be >= 120s, got ${q2Room.timeLimitSec}`);
+
+  // Verify Fair-Play blocks steal_15 from deducting leader's score
+  const cur = await engine.getRoom(survRoom.pin);
+  assert.ok(cur);
+  cur.players[p1.player.id].score = 1000;
+  cur.players[p2.player.id].powerUp = "steal_15";
+  const prevP2Score = cur.players[p2.player.id].score;
+  await adapter.save(cur);
+
+  const afterPower = await engine.usePowerUp(survRoom.pin, p2.player.id);
+  assert.equal(afterPower.room.players[p1.player.id].score, 1000, "Leader must NOT lose points in Fair-Play mode");
+  assert.equal(afterPower.room.players[p2.player.id].score, prevP2Score + 150);
 });

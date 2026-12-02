@@ -58,6 +58,13 @@ export function HostLeaderboardModal({
                   </div>
                   <div className="text-left">
                     <div className="text-base font-bold text-white leading-tight">{p.name}</div>
+                    <div className="text-[11px] text-slate-300 font-medium">
+                      Thực lực: Đúng {p.correctCount}/{(p.answeredCount ?? 0) || 0} câu (
+                      {(p.answeredCount ?? 0) > 0
+                        ? Math.round((p.correctCount / (p.answeredCount || 1)) * 100)
+                        : 0}
+                      %)
+                    </div>
                     {p.streak > 1 && (
                       <div className="text-[11px] font-extrabold text-amber-400 flex items-center gap-1">
                         <Flame className="w-3 h-3 fill-amber-400" />

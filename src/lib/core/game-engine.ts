@@ -494,15 +494,22 @@ export class GameRoomEngine {
     if (room.pacingMode === "untimed") return 0;
     const q = room.questions[qIndex];
     const strategy = this.getStrategy(room.mode);
-    const baseSec =
-      q && typeof q.timeLimitSec === "number"
-        ? q.timeLimitSec
-        : q
-        ? inferQuestionTimeSec({ type: q.type, level: q.level })
-        : strategy.timeLimitSec;
+    const hasCustomTimer = Boolean(q && typeof q.timeLimitSec === "number");
+    let baseSec = hasCustomTimer
+      ? (q!.timeLimitSec as number)
+      : q
+      ? inferQuestionTimeSec({ type: q.type, level: q.level })
+      : strategy.timeLimitSec;
 
-    // Survival Shrinking Safe Zone: Stage 2 shrinks timer to 85%, Stage 3 to 70%
-    if (room.mode === "bomb" && room.totalQuestions >= 3) {
+    const isProtectedHard = Boolean(
+      q && (q.type === "true_false" || q.level === "VD" || q.level === "VDC")
+    );
+    if (isProtectedHard && baseSec > 0) {
+      baseSec = Math.max(baseSec, q!.level === "VDC" || q!.type === "true_false" ? 120 : 90);
+    }
+
+    // Survival Shrinking Safe Zone applies ONLY to NB/TH standard items — never rushes VD/VDC/TF
+    if (room.mode === "bomb" && room.totalQuestions >= 3 && !isProtectedHard) {
       const stage = computeMatchStage(qIndex, room.totalQuestions).stage;
       if (stage === 3) return Math.max(12, Math.round(baseSec * 0.7));
       if (stage === 2) return Math.max(15, Math.round(baseSec * 0.85));
@@ -607,6 +614,7 @@ export class GameRoomEngine {
       pacingMode,
       rushDurationSec,
       teamMode: Boolean(opts.teamMode && controlMode === "mobile_pin"),
+      fairPlay: Boolean(opts.fairPlay),
       questionStats: {},
       state: "lobby",
       currentQuestionIndex: 0,
@@ -845,6 +853,7 @@ export class GameRoomEngine {
       pacingMode: room.pacingMode || "synchronized",
       rushDurationSec: room.rushDurationSec,
       teamMode: Boolean(room.teamMode),
+      fairPlay: Boolean(room.fairPlay),
       isLocked: Boolean(room.isLocked),
       teamScores,
       hardestQuestions,
@@ -1218,7 +1227,10 @@ export class GameRoomEngine {
           player.hasShield = true;
           break;
         case "bomb":
-          if (player.hasShield) {
+          if (room.fairPlay) {
+            player.score += 100;
+            banner = `⚖️ Công Bằng Học Thuật: ${player.name} mở Ô Cửa nhận +100đ Khuyến khích!`;
+          } else if (player.hasShield) {
             player.hasShield = false;
             banner = `🛡️ Khiên của ${player.name} đã chặn đứng Bom Nổ!`;
           } else {
@@ -1226,7 +1238,10 @@ export class GameRoomEngine {
           }
           break;
         case "steal_25":
-          if (victim) {
+          if (room.fairPlay) {
+            player.score += 200;
+            banner = `⚖️ Công Bằng Học Thuật: ${player.name} nhận thưởng Tinh Thông +200đ (không trừ điểm bạn)!`;
+          } else if (victim) {
             if (victim.hasShield) {
               victim.hasShield = false;
               banner = `🛡️ ${victim.name} dùng Khiên chặn pha cướp điểm của ${player.name}!`;
@@ -1241,7 +1256,10 @@ export class GameRoomEngine {
           }
           break;
         case "swap":
-          if (victim && victim.score > player.score) {
+          if (room.fairPlay) {
+            player.score += 250;
+            banner = `⚖️ Công Bằng Học Thuật: ${player.name} nhận thưởng Bứt Phá +250đ!`;
+          } else if (victim && victim.score > player.score) {
             if (victim.hasShield) {
               victim.hasShield = false;
               banner = `🛡️ ${victim.name} dùng Khiên chặn Hoán Đổi Điểm của ${player.name}!`;
@@ -1298,7 +1316,10 @@ export class GameRoomEngine {
           banner = `🛡️ ${player.name} bật KHIÊN BẢO VỆ chống cướp & đóng băng!`;
           break;
         case "steal_15":
-          if (topOpponent && topOpponent.score > 0) {
+          if (room.fairPlay) {
+            player.score += 150;
+            banner = `⚖️ ${player.name} nhận thưởng Tinh Thông +150đ (Chế độ Công Bằng)!`;
+          } else if (topOpponent && topOpponent.score > 0) {
             if (topOpponent.hasShield) {
               topOpponent.hasShield = false;
               banner = `🛡️ ${topOpponent.name} dùng Khiên chặn pha cướp điểm của ${player.name}!`;
@@ -1314,7 +1335,10 @@ export class GameRoomEngine {
           }
           break;
         case "freeze":
-          if (topOpponent) {
+          if (room.fairPlay) {
+            player.doubleNext = true;
+            banner = `⚡ ${player.name} kích hoạt NHÂN ĐÔI ĐIỂM (×2) cho câu tiếp theo!`;
+          } else if (topOpponent) {
             const now = Date.now();
             if (topOpponent.hasShield) {
               topOpponent.hasShield = false;

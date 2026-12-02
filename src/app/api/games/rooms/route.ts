@@ -21,6 +21,7 @@ export async function POST(req: Request) {
       pacingMode = "synchronized",
       rushDurationSec = 300,
       teamMode = false,
+      fairPlay = false,
       className,
       questionTimers,
     } = body;
@@ -71,6 +72,7 @@ export async function POST(req: Request) {
       pacingMode: safePacing,
       rushDurationSec: Number(rushDurationSec) || 300,
       teamMode: Boolean(teamMode),
+      fairPlay: Boolean(fairPlay),
       className: typeof className === "string" ? className.trim() : undefined,
       initialRoster,
       questionTimers:

@@ -53,6 +53,7 @@ function PlaySessionContent({ pin }: { pin: string }) {
   const { classes: fontCls, cycleFont } = useStudentFontSize();
   const [spectatorPick, setSpectatorPick] = useState<string | null>(null);
   const [peekStemWhileWaiting, setPeekStemWhileWaiting] = useState(false);
+  const [thinkGuardLeft, setThinkGuardLeft] = useState(0);
   const initialName = searchParams.get("name") || "";
   const initialAvatar = searchParams.get("avatar") || "fox";
   const initialStt = searchParams.get("stt") ? Number(searchParams.get("stt")) : undefined;
@@ -271,10 +272,40 @@ function PlaySessionContent({ pin }: { pin: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room?.currentQuestionIndex, room?.state, room?.isPaused, room?.remainingMs, room?.pacingMode]);
 
+  // 4-second Anti-Insta-Guess Think Guard for VD/VDC questions
+  const activeGuardQ =
+    room?.pacingMode === "rush" && room.rushQuestions?.length
+      ? room.rushQuestions[(player?.rushQuestionIndex ?? 0) % room.rushQuestions.length]
+      : room?.question;
+  const activeGuardKey =
+    room?.state === "question" && activeGuardQ
+      ? `${activeGuardQ.id}:${player?.rushQuestionIndex ?? room?.currentQuestionIndex}`
+      : "";
+  const isHardQuestion = activeGuardQ?.level === "VD" || activeGuardQ?.level === "VDC";
+
+  useEffect(() => {
+    if (!activeGuardKey || !isHardQuestion || player?.answered) {
+      const clearT = setTimeout(() => setThinkGuardLeft(0), 0);
+      return () => clearTimeout(clearT);
+    }
+    const started = Date.now();
+    const initT = setTimeout(() => setThinkGuardLeft(4), 0);
+    const iv = setInterval(() => {
+      const rem = Math.max(0, 4 - Math.floor((Date.now() - started) / 1000));
+      setThinkGuardLeft(rem);
+      if (rem <= 0) clearInterval(iv);
+    }, 250);
+    return () => {
+      clearTimeout(initT);
+      clearInterval(iv);
+    };
+  }, [activeGuardKey, isHardQuestion, player?.answered]);
+
   // Submit Answer (supports both Synchronized and Blooket Time Rush)
   const handleAnswer = async (ans: unknown) => {
     const isRush = room?.pacingMode === "rush";
     if (!player || !room || room.state !== "question" || room.isPaused) return;
+    if (thinkGuardLeft > 0) return;
     if (!isRush && hasSubmittedThisQ) return;
 
     const qIdx = isRush ? (player.rushQuestionIndex ?? 0) : room.currentQuestionIndex;
@@ -953,13 +984,22 @@ function PlaySessionContent({ pin }: { pin: string }) {
             <Trophy className="w-10 h-10" />
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-2">
             <h2 className="text-2xl font-black text-white">{player.name}</h2>
             <div className="text-4xl font-black text-amber-400 font-mono my-2">
               {player.score} <span className="text-sm font-normal text-slate-400">điểm</span>
             </div>
-            <div className="inline-block px-4 py-1.5 rounded-full bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300">
-              Xếp hạng: #{myRank > 0 ? myRank : "-"} trên {allPlayers.length} bạn
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="px-4 py-1.5 rounded-full bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300">
+                Hạng #{myRank > 0 ? myRank : "-"} / {allPlayers.length} bạn
+              </span>
+              <span className="px-4 py-1.5 rounded-full bg-emerald-950/80 border border-emerald-600/60 text-xs font-bold text-emerald-300">
+                Thực lực: Đúng {player.correctCount}/{(player.answeredCount ?? 0) || room.totalQuestions} câu (
+                {(player.answeredCount ?? 0) > 0
+                  ? Math.round((player.correctCount / (player.answeredCount || 1)) * 100)
+                  : 0}
+                %)
+              </span>
             </div>
           </div>
         </div>
@@ -1431,6 +1471,13 @@ function PlaySessionContent({ pin }: { pin: string }) {
               </div>
             );
           })()}
+
+          {/* 4-second Anti-Insta-Guess Notice on VD/VDC Questions */}
+          {thinkGuardLeft > 0 && (
+            <div className="p-2.5 rounded-xl bg-amber-950/85 border border-amber-400 text-amber-200 text-xs font-bold text-center animate-pulse">
+              ✏️ Câu {currentQ?.level} cần tư duy — Hãy đọc kỹ đề &amp; nháp trước khi chốt ({thinkGuardLeft}s)...
+            </div>
+          )}
 
           {/* MULTIPLE CHOICE — Smart Auto-Layout (1-col for formulas/long text, 2-col for short answers) */}
           {(!currentQ || currentQ.type === "multiple_choice") && (() => {
