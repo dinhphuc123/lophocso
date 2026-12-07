@@ -62,6 +62,7 @@ function GamesContent() {
   const [showTimerEditor, setShowTimerEditor] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [seedingSample, setSeedingSample] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedSolo, setCopiedSolo] = useState(false);
 
@@ -117,6 +118,25 @@ function GamesContent() {
           val === "smart" ? inferQuestionTimeSec({ type: q.type, level: q.level }) : val;
       });
     setQuestionTimers(next);
+  };
+
+  const handleSeedSampleExam = async () => {
+    setSeedingSample(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/exams/seed-sample", { method: "POST" });
+      const d = await res.json();
+      if (d.success && d.exam) {
+        setExams((prev) => [d.exam, ...prev]);
+        setSelectedExamId(d.exam.id);
+      } else {
+        setError(d.error || "Không thể tạo đề mẫu");
+      }
+    } catch {
+      setError("Lỗi kết nối máy chủ");
+    } finally {
+      setSeedingSample(false);
+    }
   };
 
   const handleCreateRoom = async () => {
@@ -555,7 +575,17 @@ function GamesContent() {
           <div className="p-5 rounded-2xl border border-border bg-card space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="md:col-span-2 space-y-1.5">
-                <label className="text-xs font-bold text-foreground">3. Chọn đề thi hoặc bộ câu hỏi:</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-foreground">3. Chọn đề thi hoặc bộ câu hỏi:</label>
+                  <button
+                    type="button"
+                    disabled={seedingSample}
+                    onClick={handleSeedSampleExam}
+                    className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-950 border border-blue-200 dark:border-blue-800 text-[11px] font-bold text-blue-700 dark:text-blue-300 cursor-pointer disabled:opacity-50"
+                  >
+                    {seedingSample ? "Đang nạp..." : "⚡ Nạp Đề Toán 12 Mẫu BGD 2025"}
+                  </button>
+                </div>
                 <select
                   value={selectedExamId}
                   onChange={(e) => setSelectedExamId(e.target.value)}

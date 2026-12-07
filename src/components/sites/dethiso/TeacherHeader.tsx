@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Bell, Menu, Plus, User } from "lucide-react";
+import { Bell, Menu, Moon, Plus, Sun, User } from "lucide-react";
 
 interface TeacherHeaderProps {
   onOpenSidebar: () => void;
@@ -20,11 +20,19 @@ export function TeacherHeader({ onOpenSidebar }: TeacherHeaderProps) {
   const [greeting, setGreeting] = useState("Xin chào, Thầy/Cô");
   const [teacherName, setTeacherName] = useState("Giáo viên");
   const [school, setSchool] = useState("Lớp Học Số · lophocso.edu.vn");
+  const [darkMode, setDarkMode] = useState(false);
 
   useEffect(() => {
     // Client-only local timezone greeting avoids UTC/VN SSR hydration #418 mismatch
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setGreeting(getInitialGreeting());
+    try {
+      const savedTheme = localStorage.getItem("lhs_theme");
+      if (savedTheme === "dark") {
+        document.documentElement.classList.add("dark");
+        setDarkMode(true);
+      }
+    } catch {}
     fetch("/api/teacher/profile")
       .then((r) => r.json())
       .then((data) => {
@@ -35,6 +43,15 @@ export function TeacherHeader({ onOpenSidebar }: TeacherHeaderProps) {
       })
       .catch(() => {});
   }, []);
+
+  const toggleTheme = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("lhs_theme", next ? "dark" : "light");
+    } catch {}
+  };
 
   return (
     <header className="sticky top-0 z-30 h-16 bg-card/90 backdrop-blur-xl border-b border-border/80 flex items-center justify-between px-4 sm:px-6 md:px-8">
@@ -66,6 +83,16 @@ export function TeacherHeader({ onOpenSidebar }: TeacherHeaderProps) {
           <Plus className="w-4 h-4" />
           <span>Tạo đề mới</span>
         </Link>
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="w-10 h-10 flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+          title={darkMode ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
+          aria-label="Đổi giao diện Sáng / Tối"
+        >
+          {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+        </button>
 
         {/* Notifications */}
         <button 

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { InfraHealthCard } from "@/components/sites/dethiso/InfraHealthCard";
 import { 
   Settings, 
   Shield, 
@@ -554,6 +555,7 @@ export default function TeacherSettingsPage() {
             </button>
           </div>
         </div>
+        <InfraHealthCard />
       </div>
     </div>
   );
