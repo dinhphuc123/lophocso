@@ -240,6 +240,20 @@ export function parseExamText(rawText: string): Question[] {
         };
       });
 
+      // If the stem has no figure, options A/B/C have no figures, and the last option (D) has a trailing figure,
+      // hoist it to the stem (Word/OLM exams frequently place the question's graph paragraph right after option D).
+      if (stemImgs.length === 0 && options.length >= 2) {
+        const lastOpt = options[options.length - 1];
+        const earlierHasImg = options.slice(0, -1).some((o) => /\[HINH_ANH:[^\]]+\]/.test(o.text));
+        if (!earlierHasImg && /\[HINH_ANH:[^\]]+\]/.test(lastOpt.text)) {
+          const { cleaned, urls } = extractImagesFromText(lastOpt.text);
+          if (urls.length > 0) {
+            stemImgs.push(...urls);
+            lastOpt.text = cleaned.replace(/[.;]+$/, "").trim();
+          }
+        }
+      }
+
       let correct: "A" | "B" | "C" | "D" = "A";
       let answerKnown = true;
 
@@ -282,12 +296,18 @@ export function parseExamText(rawText: string): Question[] {
     const { cleaned: rawFallbackStem, urls: stemImgs } = extractImagesFromText(block);
     let cleanQText = stripHeader(rawFallbackStem);
     const searchShortArea = `${rawFallbackStem}\n${explanation ?? ""}`;
-    const shortAnsMatch = searchShortArea.match(/(?:Trả\s+lời|Đáp\s+án|Kết\s+quả|Vậy\s+[^\n=:]*bằng)[\s.:=]+([+-]?\d+(?:[.,]\d+)?)/i);
+    const olmBracketMatch = searchShortArea.match(/(?:Đáp\s+số|Đáp\s+án|Trả\s+lời|Kết\s+quả)?[\s\u00a0.:=]*\[\[\s*([^\]]+?)\s*\]\]/i);
+    const shortAnsMatch =
+      olmBracketMatch ??
+      searchShortArea.match(/(?:Trả\s+lời|Đáp\s+án|Đáp\s+số|Kết\s+quả|Vậy\s+[^\n=:]*bằng)[\s\u00a0.:=]+([+-]?\d+(?:[.,]\d+)?)/i);
     let correctAnswers = shortAnsMatch ? [shortAnsMatch[1].trim()] : [""];
-    if (correctAnswers[0] && /^\d+,\d+$/.test(correctAnswers[0])) {
+    if (correctAnswers[0] && /^[+-]?\d+,\d+$/.test(correctAnswers[0])) {
       correctAnswers = [correctAnswers[0], correctAnswers[0].replace(",", ".")];
     }
-    cleanQText = cleanQText.replace(/(?:^|\n)\s*(?:Trả\s+lời|Đáp\s+án|Kết\s+quả)[\s.:]+[^\n]*$/i, "").trim();
+    cleanQText = cleanQText
+      .replace(/(?:^|\n)\s*(?:Trả\s+lời|Đáp\s+án|Đáp\s+số|Kết\s+quả)[\s\u00a0.:]*[^\n]*$/i, "")
+      .replace(/\s*(?:Đáp\s+số|Đáp\s+án)[\s\u00a0.:]*\[\[\s*[^\]]+\s*\]\]\s*/gi, "")
+      .trim();
 
     const shortQ: ShortAnswerQuestion = {
       id: uniqueId,

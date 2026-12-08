@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { parseExamText } from "./parser";
 import { Question } from "./types";
 import { ommlToLatex } from "./omml-to-latex";
+import { mtefOleToLatex } from "./mtef-to-latex";
 import { storeExamImageAsset } from "./storage";
 
 export interface DocxParseResult {
@@ -103,6 +104,88 @@ export async function parseDocxBuffer(
     }
   }
 
+  // 1b. Parse word/numbering.xml so Word auto-numbered lists (<w:numPr>) emit "Câu 1.", "a)", etc.
+  interface LvlDef {
+    numFmt: string;
+    lvlText: string;
+    start: number;
+  }
+  const numDefs = new Map<string, Map<string, LvlDef>>(); // numId -> (ilvl -> LvlDef)
+  const numCounters = new Map<string, number>(); // `${numId}:${ilvl}` -> current count
+  const numberingFile = zip.file("word/numbering.xml");
+  if (numberingFile) {
+    const numXml = await numberingFile.async("text");
+    const abstractMap = new Map<string, Map<string, LvlDef>>();
+    for (const am of numXml.matchAll(/<w:abstractNum\b[^>]*w:abstractNumId="(\d+)"[^>]*>[\s\S]*?<\/w:abstractNum>/g)) {
+      const aid = am[1];
+      const lvls = new Map<string, LvlDef>();
+      for (const lm of am[0].matchAll(/<w:lvl\b[^>]*w:ilvl="(\d+)"[^>]*>[\s\S]*?<\/w:lvl>/g)) {
+        const ilvl = lm[1];
+        const numFmt = lm[0].match(/<w:numFmt\s[^>]*w:val="([^"]+)"/)?.[1] ?? "decimal";
+        const lvlText = decodeXml(lm[0].match(/<w:lvlText\s[^>]*w:val="([^"]*)"/)?.[1] ?? "%1.");
+        const start = parseInt(lm[0].match(/<w:start\s[^>]*w:val="(\d+)"/)?.[1] ?? "1", 10) || 1;
+        lvls.set(ilvl, { numFmt, lvlText, start });
+      }
+      abstractMap.set(aid, lvls);
+    }
+    for (const nm of numXml.matchAll(/<w:num\b[^>]*w:numId="(\d+)"[^>]*>[\s\S]*?<\/w:num>/g)) {
+      const nid = nm[1];
+      const aid = nm[0].match(/<w:abstractNumId\s[^>]*w:val="(\d+)"/)?.[1];
+      if (aid && abstractMap.has(aid)) {
+        numDefs.set(nid, abstractMap.get(aid)!);
+      }
+    }
+  }
+
+  function formatNumValue(val: number, fmt: string): string {
+    if (fmt === "lowerLetter") return String.fromCharCode(96 + ((val - 1) % 26) + 1);
+    if (fmt === "upperLetter") return String.fromCharCode(64 + ((val - 1) % 26) + 1);
+    if (fmt === "bullet" || fmt === "none") return "";
+    return String(val);
+  }
+
+  function nextNumberingPrefix(pXml: string): string {
+    const numPr = pXml.match(/<w:numPr(?:\s[^>]*)?>[\s\S]*?<\/w:numPr>/)?.[0];
+    if (!numPr) return "";
+    const numId = numPr.match(/<w:numId\s[^>]*w:val="(\d+)"/)?.[1];
+    if (!numId || numId === "0") return "";
+    const ilvl = numPr.match(/<w:ilvl\s[^>]*w:val="(\d+)"/)?.[1] ?? "0";
+    const def = numDefs.get(numId)?.get(ilvl);
+    if (!def || def.numFmt === "bullet" || def.numFmt === "none") return "";
+    const key = `${numId}:${ilvl}`;
+    const cur = numCounters.has(key) ? numCounters.get(key)! + 1 : def.start;
+    numCounters.set(key, cur);
+    const formatted = formatNumValue(cur, def.numFmt);
+    if (!formatted) return "";
+    const placeholder = `%${parseInt(ilvl, 10) + 1}`;
+    return `${def.lvlText.replace(placeholder, formatted)} `;
+  }
+
+  // 1c. Cache MathType OLE (.bin) -> LaTeX conversions
+  const oleLatexCache = new Map<string, string>();
+  async function oleLatexFor(rId: string): Promise<string> {
+    if (oleLatexCache.has(rId)) return oleLatexCache.get(rId)!;
+    const target = relsMap[rId];
+    if (!target || !/\/embeddings\//i.test(target)) {
+      oleLatexCache.set(rId, "");
+      return "";
+    }
+    const file = zip.file(target);
+    if (!file) {
+      oleLatexCache.set(rId, "");
+      return "";
+    }
+    try {
+      const data = await file.async("uint8array");
+      const latex = mtefOleToLatex(data);
+      oleLatexCache.set(rId, latex);
+      return latex;
+    } catch {
+      oleLatexCache.set(rId, "");
+      return "";
+    }
+  }
+
   // 2. images are written lazily on first use; remember which files this call created
   const imageUrls: Record<string, string | null> = {};
   const createdNow = new Set<string>();
@@ -138,7 +221,7 @@ export async function parseDocxBuffer(
   const docXml = await docFile.async("text");
 
   async function parseParagraph(pXml: string): Promise<{ text: string; imgUrls: string[] }> {
-    let pText = "";
+    let pText = nextNumberingPrefix(pXml);
     const imgUrls: string[] = [];
     // Strip <mc:Fallback>...</mc:Fallback> so dual DrawingML + VML fallback blocks don't extract the same image twice
     const cleanedPXml = pXml.replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g, "");
@@ -153,6 +236,16 @@ export async function parseDocxBuffer(
         const latex = ommlToLatex(content);
         if (latex) pText += tag === "m:oMathPara" ? ` $$${latex}$$ ` : ` $${latex}$ `;
         continue;
+      }
+
+      // Check for MathType OLE equation (<o:OLEObject ... r:id="rId..."/>)
+      const oleMatch = content.match(/<o:OLEObject\b[^>]*\br:id="([^"]+)"/);
+      if (oleMatch) {
+        const latex = await oleLatexFor(oleMatch[1]);
+        if (latex) {
+          pText += ` $${latex}$ `;
+          continue;
+        }
       }
 
       // Match both DrawingML (<a:blip r:embed="rId..."/>) and legacy VML (<v:imagedata r:id="rId..." o:relid="rId..."/>)
@@ -176,11 +269,15 @@ export async function parseDocxBuffer(
       }
       runText = decodeXml(runText);
       // underline marks the correct answer; w:u val="none" is an explicit "no underline"
-      // Also support highlight/colored option letters (A/B/C/D or a/b/c/d), ignoring colored tags like [NB] or [HDG]
+      // Also support highlight/colored option letters (A/B/C/D or a/b/c/d) via <c> marker, resolved below
       const hasUnderline = /<w:u(?:\s[^>]*)?\/?>/.test(rPr) && !/<w:u\s[^>]*w:val="none"/.test(rPr);
       const isOptionMarkerRun = /^\s*[A-Da-d]\s*[.:)]?\s*$/.test(runText);
-      const underlined = hasUnderline || (isOptionMarkerRun && hasColorOrHighlight(rPr));
-      if (runText) pText += underlined ? `<u>${runText}</u>` : runText;
+      const hasColor = isOptionMarkerRun && hasColorOrHighlight(rPr);
+      if (runText) {
+        if (hasUnderline) pText += `<u>${runText}</u>`;
+        else if (hasColor) pText += `<c>${runText}</c>`;
+        else pText += runText;
+      }
     }
     return { text: pText.trim(), imgUrls };
   }
@@ -242,7 +339,7 @@ export async function parseDocxBuffer(
     const hasImage = allCells.some((c) => c.imgUrls.length > 0);
     // Case B: Option grid table (every non-empty cell starts with A. / B. / C. / D.)
     const optionCellCount = nonEmptyCells.filter((c) =>
-      /^(?:<u>)?[A-D](?:<\/u>)?[\s.:)]+/i.test(c.text.trim())
+      /^[A-D]\s*[.:)]/i.test(c.text.replace(/<\/?[uc]>/g, "").trim())
     ).length;
     const isOptionGrid = nonEmptyCells.length >= 2 && optionCellCount === nonEmptyCells.length;
     // Case C: Multi-question layout wrapper table (cells start with "Câu 1", "PHẦN I", etc.)
@@ -289,7 +386,30 @@ export async function parseDocxBuffer(
     }
   }
 
-  const rawText = out.join("\n");
+  // 4b. Resolve decorative option coloring (<c>...</c>) vs explicit underline (<u>...</u>) per question block:
+  // If a question already uses <u> on any option, strip <c> tags; otherwise promote <c> to <u>.
+  const resolvedOut: string[] = [];
+  let qStart = 0;
+  const flushBlock = (end: number) => {
+    const slice = out.slice(qStart, end);
+    const hasUnderline = slice.some((l) => /<u>\s*[A-Da-d][\s.:)]*<\/u>/.test(l));
+    for (const l of slice) {
+      resolvedOut.push(
+        hasUnderline
+          ? l.replace(/<\/?c>/g, "")
+          : l.replace(/<c>/g, "<u>").replace(/<\/c>/g, "</u>")
+      );
+    }
+  };
+  for (let i = 0; i < out.length; i++) {
+    if (i > qStart && /^(?:Câu|Bài)\s*\d+/i.test(out[i])) {
+      flushBlock(i);
+      qStart = i;
+    }
+  }
+  flushBlock(out.length);
+
+  const rawText = resolvedOut.join("\n");
   const questions = parseExamText(rawText);
 
   // Collect all used image URLs across questions (stem, options, subQuestions, explanation)
