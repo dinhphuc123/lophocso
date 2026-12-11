@@ -16,7 +16,10 @@ import {
   Presentation,
   PanelLeftClose,
   PanelLeftOpen,
-  Library
+  Library,
+  ChevronDown,
+  QrCode,
+  Wrench
 } from "lucide-react";
 
 interface TeacherSidebarProps {
@@ -44,19 +47,25 @@ export function TeacherSidebar({
   const router = useRouter();
   const [hovered, setHovered] = useState(false);
 
+  const utilityNav: NavItem[] = [
+    { name: "Ngân hàng câu hỏi", href: "/teacher/question-bank", icon: Library },
+    { name: "Trình chiếu Tivi", href: "/teacher/present", icon: Presentation },
+    { name: "Chấm phiếu OMR", href: "/teacher/omr", icon: Camera },
+    { name: "In thẻ Plickers", href: "/teacher/cards-print", icon: QrCode },
+  ];
+
+  const isUtilityRoute = utilityNav.some((u) => pathname.startsWith(u.href));
+  const [utilitiesOpen, setUtilitiesOpen] = useState(isUtilityRoute);
+
   const isCollapsed = autoHide && !hovered && !isOpen;
 
   const mainNav: NavItem[] = [
     { name: "Tổng quan", href: "/teacher/dashboard", icon: LayoutDashboard },
     { name: "Đề thi của tôi", href: "/teacher/exams", icon: FileText },
-    { name: "Ngân hàng câu hỏi", href: "/teacher/question-bank", icon: Library, tag: "V1" },
-    { name: "Trình chiếu Tivi", href: "/teacher/present", icon: Presentation, tag: "HOT" },
     { name: "Lớp học & Sổ điểm", href: "/teacher/classes", icon: Users },
-    { name: "Chấm phiếu OMR", href: "/teacher/omr", icon: Camera },
+    { name: "Game lớp học", href: "/teacher/games", icon: Gamepad2, tag: "HOT" },
     { name: "Báo cáo năng lực", href: "/teacher/reports", icon: BarChart3 },
   ];
-
-  const isGamesActive = pathname.startsWith("/teacher/games");
 
   return (
     <>
@@ -135,7 +144,10 @@ export function TeacherSidebar({
             )}
             <nav className="space-y-1" aria-label="Khu vực giáo viên">
               {mainNav.map((item) => {
-                const isActive = pathname === item.href;
+                const isActive =
+                  item.href === "/teacher/dashboard"
+                    ? pathname === item.href
+                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
                 const Icon = item.icon;
                 return (
                   <Link
@@ -174,38 +186,54 @@ export function TeacherSidebar({
           </div>
 
           <div>
-            {!isCollapsed && (
-              <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 flex items-center justify-between">
-                <span>Trò chơi trên lớp</span>
-                <Gamepad2 className="w-3.5 h-3.5" />
-              </div>
-            )}
-            <nav className="space-y-1" aria-label="Trò chơi trên lớp">
-              <Link
-                href="/teacher/games"
-                onClick={onClose}
-                title="Game lớp học"
-                aria-current={isGamesActive ? "page" : undefined}
-                className={`
-                  flex items-center rounded-lg font-medium transition-colors py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
-                  ${isCollapsed ? "justify-center px-0" : "justify-between px-3"}
-                  ${isGamesActive 
-                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-semibold" 
-                    : "text-foreground/80 hover:bg-muted hover:text-foreground"
-                  }
-                `}
+            {!isCollapsed ? (
+              <button
+                type="button"
+                onClick={() => setUtilitiesOpen((v) => !v)}
+                aria-expanded={utilitiesOpen}
+                className="w-full px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/75 hover:text-foreground flex items-center justify-between cursor-pointer transition-colors"
               >
-                <div className="flex items-center gap-3 truncate">
-                  <Gamepad2 className={`w-4 h-4 shrink-0 ${isGamesActive ? "text-blue-600 dark:text-blue-400" : "text-amber-500"}`} />
-                  {!isCollapsed && <span className="truncate">Game lớp học</span>}
-                </div>
-                {!isCollapsed && (
-                  <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-sm bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                    MỚI
-                  </span>
-                )}
-              </Link>
-            </nav>
+                <span className="flex items-center gap-1.5">
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>Tiện ích mở rộng</span>
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    utilitiesOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+            ) : (
+              <div className="my-2 border-t border-border/60" />
+            )}
+            {(utilitiesOpen || isCollapsed) && (
+              <nav className="space-y-1" aria-label="Tiện ích mở rộng">
+                {utilityNav.map((item) => {
+                  const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onClose}
+                      title={item.name}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`
+                        flex items-center rounded-lg font-medium transition-colors py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
+                        ${isCollapsed ? "justify-center px-0" : "gap-3 px-3"}
+                        ${isActive
+                          ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-semibold"
+                          : "text-foreground/75 hover:bg-muted hover:text-foreground"
+                        }
+                      `}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground"}`} />
+                      {!isCollapsed && <span className="truncate">{item.name}</span>}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
           </div>
         </div>
 

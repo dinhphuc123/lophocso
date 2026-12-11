@@ -20,6 +20,7 @@ import {
   Flame,
   Castle,
   Pickaxe,
+  ChevronDown,
 } from "lucide-react";
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
@@ -38,6 +39,31 @@ const VALID_MODES: GameMode[] = [
   "gold_miner",
 ];
 
+interface ModeCardMeta {
+  mode: GameMode;
+  Icon: typeof Gauge;
+  iconColor: string;
+  badgeBg: string;
+  activeCls: string;
+  hoverCls: string;
+}
+
+const FLAGSHIP_MODE_CARDS: ModeCardMeta[] = [
+  { mode: "race", Icon: Gauge, iconColor: "text-blue-600", badgeBg: "bg-blue-600", activeCls: "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 shadow-sm", hoverCls: "hover:border-blue-300" },
+  { mode: "golden_bell", Icon: Bell, iconColor: "text-amber-600", badgeBg: "bg-amber-600", activeCls: "border-amber-500 bg-amber-50/50 dark:bg-amber-950/30 shadow-sm", hoverCls: "hover:border-amber-300" },
+  { mode: "arena", Icon: Swords, iconColor: "text-rose-600", badgeBg: "bg-rose-600", activeCls: "border-rose-500 bg-rose-50/50 dark:bg-rose-950/30 shadow-sm", hoverCls: "hover:border-rose-300" },
+  { mode: "bomb", Icon: Flame, iconColor: "text-orange-600", badgeBg: "bg-orange-600", activeCls: "border-orange-500 bg-orange-50/60 dark:bg-orange-950/30 shadow-sm", hoverCls: "hover:border-orange-300" },
+];
+
+const EXTENDED_MODE_CARDS: ModeCardMeta[] = [
+  { mode: "farm", Icon: Sprout, iconColor: "text-emerald-600", badgeBg: "bg-emerald-600", activeCls: "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 shadow-sm", hoverCls: "hover:border-emerald-300" },
+  { mode: "tower_defense", Icon: Castle, iconColor: "text-cyan-600", badgeBg: "bg-cyan-600", activeCls: "border-cyan-500 bg-cyan-50/60 dark:bg-cyan-950/30 shadow-sm", hoverCls: "hover:border-cyan-300" },
+  { mode: "gold_miner", Icon: Pickaxe, iconColor: "text-yellow-600", badgeBg: "bg-yellow-600", activeCls: "border-yellow-500 bg-yellow-50/60 dark:bg-yellow-950/30 shadow-sm", hoverCls: "hover:border-yellow-400" },
+  { mode: "mystery_box", Icon: Gift, iconColor: "text-purple-600", badgeBg: "bg-purple-600", activeCls: "border-purple-500 bg-purple-50/50 dark:bg-purple-950/30 shadow-sm", hoverCls: "hover:border-purple-300" },
+];
+
+const EXTENDED_MODE_SET = new Set<GameMode>(EXTENDED_MODE_CARDS.map((m) => m.mode));
+
 function GamesContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -52,6 +78,9 @@ function GamesContent() {
   );
   const [selectedMode, setSelectedMode] = useState<GameMode>(
     modeParam && VALID_MODES.includes(modeParam) ? modeParam : "golden_bell"
+  );
+  const [showExtendedModes, setShowExtendedModes] = useState<boolean>(
+    Boolean(modeParam && EXTENDED_MODE_SET.has(modeParam))
   );
   const [controlMode, setControlMode] = useState<GameControlMode>("mobile_pin");
   const [pacingMode, setPacingMode] = useState<GamePacingMode>("synchronized");
@@ -319,6 +348,7 @@ function GamesContent() {
                       setSelectedMode(rec.recommendedMode);
                       setPacingMode(rec.recommendedPacing);
                       setFairPlay(rec.recommendedFairPlay);
+                      if (EXTENDED_MODE_SET.has(rec.recommendedMode)) setShowExtendedModes(true);
                     }}
                     className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer shrink-0"
                   >
@@ -366,181 +396,73 @@ function GamesContent() {
               </label>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div
-                onClick={() => handleSelectMode("race")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "race"
-                    ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-blue-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Gauge className="w-6 h-6 text-blue-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-600 text-white font-bold">
-                    {GAME_CATALOG.race.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.race.icon} {GAME_CATALOG.race.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.race.tagline}
-                </p>
-              </div>
+              {FLAGSHIP_MODE_CARDS.map(({ mode, Icon, iconColor, badgeBg, activeCls, hoverCls }) => {
+                const item = GAME_CATALOG[mode];
+                return (
+                  <div
+                    key={mode}
+                    onClick={() => handleSelectMode(mode)}
+                    className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                      selectedMode === mode ? activeCls : `border-border bg-card ${hoverCls}`
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <Icon className={`w-6 h-6 shrink-0 ${iconColor}`} />
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full ${badgeBg} text-white font-bold truncate`}>
+                        {item.badge}
+                      </span>
+                    </div>
+                    <div className="font-bold text-sm text-foreground">
+                      {item.icon} {item.name}
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {item.tagline}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
 
-              <div
-                onClick={() => handleSelectMode("golden_bell")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "golden_bell"
-                    ? "border-amber-500 bg-amber-50/50 dark:bg-amber-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-amber-300"
-                }`}
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setShowExtendedModes((v) => !v)}
+                aria-expanded={showExtendedModes}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               >
-                <div className="flex items-center justify-between">
-                  <Bell className="w-6 h-6 text-amber-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-600 text-white font-bold">
-                    {GAME_CATALOG.golden_bell.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.golden_bell.icon} {GAME_CATALOG.golden_bell.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.golden_bell.tagline}
-                </p>
-              </div>
+                <span>{showExtendedModes ? "Thu gọn chế độ bổ trợ" : "Mở rộng (+4 chế độ bổ trợ: Tích Lũy, Vượt Chướng Ngại Vật, Đào Vàng, Ô Cửa)"}</span>
+                <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${showExtendedModes ? "rotate-180" : ""}`} />
+              </button>
 
-              <div
-                onClick={() => handleSelectMode("mystery_box")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "mystery_box"
-                    ? "border-purple-500 bg-purple-50/50 dark:bg-purple-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-purple-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Gift className="w-6 h-6 text-purple-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-600 text-white font-bold">
-                    {GAME_CATALOG.mystery_box.badge}
-                  </span>
+              {showExtendedModes && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {EXTENDED_MODE_CARDS.map(({ mode, Icon, iconColor, badgeBg, activeCls, hoverCls }) => {
+                    const item = GAME_CATALOG[mode];
+                    return (
+                      <div
+                        key={mode}
+                        onClick={() => handleSelectMode(mode)}
+                        className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                          selectedMode === mode ? activeCls : `border-border bg-card ${hoverCls}`
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <Icon className={`w-6 h-6 shrink-0 ${iconColor}`} />
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full ${badgeBg} text-white font-bold truncate`}>
+                            {item.badge}
+                          </span>
+                        </div>
+                        <div className="font-bold text-sm text-foreground">
+                          {item.icon} {item.name}
+                        </div>
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          {item.tagline}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.mystery_box.icon} {GAME_CATALOG.mystery_box.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.mystery_box.tagline}
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("arena")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "arena"
-                    ? "border-rose-500 bg-rose-50/50 dark:bg-rose-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-rose-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Swords className="w-6 h-6 text-rose-600" />
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">
-                    {GAME_CATALOG.arena.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.arena.icon} {GAME_CATALOG.arena.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.arena.tagline}
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("farm")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "farm"
-                    ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-emerald-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Sprout className="w-6 h-6 text-emerald-600" />
-                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
-                    {GAME_CATALOG.farm.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.farm.icon} {GAME_CATALOG.farm.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.farm.tagline}
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("bomb")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "bomb"
-                    ? "border-orange-500 bg-orange-50/60 dark:bg-orange-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-orange-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Flame className="w-6 h-6 text-orange-600" />
-                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-orange-600 text-white font-bold">
-                    {GAME_CATALOG.bomb.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.bomb.icon} {GAME_CATALOG.bomb.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.bomb.tagline}
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("tower_defense")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "tower_defense"
-                    ? "border-cyan-500 bg-cyan-50/60 dark:bg-cyan-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-cyan-300"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Castle className="w-6 h-6 text-cyan-600" />
-                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-cyan-600 text-white font-bold">
-                    {GAME_CATALOG.tower_defense.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.tower_defense.icon} {GAME_CATALOG.tower_defense.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.tower_defense.tagline}
-                </p>
-              </div>
-
-              <div
-                onClick={() => handleSelectMode("gold_miner")}
-                className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
-                  selectedMode === "gold_miner"
-                    ? "border-yellow-500 bg-yellow-50/60 dark:bg-yellow-950/30 shadow-sm"
-                    : "border-border bg-card hover:border-yellow-400"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <Pickaxe className="w-6 h-6 text-yellow-600" />
-                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-yellow-600 text-white font-bold">
-                    {GAME_CATALOG.gold_miner.badge}
-                  </span>
-                </div>
-                <div className="font-bold text-sm text-foreground">
-                  {GAME_CATALOG.gold_miner.icon} {GAME_CATALOG.gold_miner.name}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {GAME_CATALOG.gold_miner.tagline}
-                </p>
-              </div>
+              )}
             </div>
 
             {/* Selected Game How-To-Play Preview */}
