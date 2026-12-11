@@ -618,6 +618,79 @@ export function GameStageVisualizer({
     );
   }
 
+  if (
+    room.mode === "error_detective" ||
+    room.mode === "math_match" ||
+    room.mode === "step_ladder" ||
+    room.mode === "tf_court"
+  ) {
+    const meta = {
+      error_detective: {
+        icon: "🔍",
+        title: "THÁM TỬ SAI LẦM · SOI BẪY TOÁN HỌC",
+        accent: "border-rose-500/40 bg-gradient-to-r from-slate-950 via-rose-950/50 to-slate-950",
+        barColor: "from-rose-500 to-amber-400",
+        metric: (correct: number, total: number) => `Phát hiện ${correct}/${total} bẫy`,
+      },
+      math_match: {
+        icon: "🧩",
+        title: "GHÉP ĐÔI TOÁN HỌC · PHẢN XẠ TRỰC QUAN",
+        accent: "border-cyan-500/40 bg-gradient-to-r from-slate-950 via-cyan-950/50 to-slate-950",
+        barColor: "from-cyan-400 to-blue-500",
+        metric: (correct: number, total: number) => `Ghép chuẩn ${correct}/${total} cặp`,
+      },
+      step_ladder: {
+        icon: "🪜",
+        title: "NẤC THANG TƯ DUY · PHÂN HÓA NB ➔ TH ➔ VD",
+        accent: "border-emerald-500/40 bg-gradient-to-r from-slate-950 via-emerald-950/50 to-slate-950",
+        barColor: "from-emerald-400 to-teal-400",
+        metric: (correct: number, total: number) => `Bậc ${correct}/${total}`,
+      },
+      tf_court: {
+        icon: "⚖️",
+        title: "TÒA ÁN ĐÚNG – SAI · CHUẨN PHẦN II BGD 2025",
+        accent: "border-indigo-500/40 bg-gradient-to-r from-slate-950 via-indigo-950/50 to-slate-950",
+        barColor: "from-indigo-400 to-violet-400",
+        metric: (correct: number, total: number) => `Phán quyết ${correct}/${total}`,
+      },
+    }[room.mode];
+
+    const topPlayers = [...room.players].sort((a, b) => b.score - a.score).slice(0, 6);
+    const totalQ = Math.max(1, room.totalQuestions);
+
+    return (
+      <div className={`p-4 rounded-2xl border-2 ${meta.accent} space-y-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold tracking-wider text-white">
+          <span>{meta.icon} {meta.title}</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-amber-300 font-mono">
+            Câu {Math.min(room.currentQuestionIndex + 1, totalQ)}/{totalQ} · {room.players.filter((p) => p.answered).length}/{room.players.length} đã chốt
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {topPlayers.map((p, idx) => {
+            const correct = p.correctCount ?? 0;
+            const pct = Math.min(100, Math.round((correct / totalQ) * 100));
+            return (
+              <div key={p.id} className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-white truncate">#{idx + 1} {p.name}</span>
+                  <span className="font-mono text-amber-300 shrink-0">{p.score}đ</span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div className={`h-full bg-gradient-to-r ${meta.barColor} transition-all duration-500`} style={{ width: `${pct}%` }} />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>{meta.metric(correct, totalQ)}</span>
+                  {p.streak >= 2 && <span className="text-amber-400 font-bold">🔥 x{p.streak}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return null;
 }
 

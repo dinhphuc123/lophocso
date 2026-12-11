@@ -21,6 +21,10 @@ import {
   Castle,
   Pickaxe,
   ChevronDown,
+  Search,
+  Puzzle,
+  TrendingUp,
+  Scale,
 } from "lucide-react";
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
@@ -37,6 +41,10 @@ const VALID_MODES: GameMode[] = [
   "bomb",
   "tower_defense",
   "gold_miner",
+  "error_detective",
+  "math_match",
+  "step_ladder",
+  "tf_court",
 ];
 
 interface ModeCardMeta {
@@ -53,6 +61,13 @@ const FLAGSHIP_MODE_CARDS: ModeCardMeta[] = [
   { mode: "golden_bell", Icon: Bell, iconColor: "text-amber-600", badgeBg: "bg-amber-600", activeCls: "border-amber-500 bg-amber-50/50 dark:bg-amber-950/30 shadow-sm", hoverCls: "hover:border-amber-300" },
   { mode: "arena", Icon: Swords, iconColor: "text-rose-600", badgeBg: "bg-rose-600", activeCls: "border-rose-500 bg-rose-50/50 dark:bg-rose-950/30 shadow-sm", hoverCls: "hover:border-rose-300" },
   { mode: "bomb", Icon: Flame, iconColor: "text-orange-600", badgeBg: "bg-orange-600", activeCls: "border-orange-500 bg-orange-50/60 dark:bg-orange-950/30 shadow-sm", hoverCls: "hover:border-orange-300" },
+];
+
+const SPECIALIZED_MATH_CARDS: ModeCardMeta[] = [
+  { mode: "error_detective", Icon: Search, iconColor: "text-rose-600", badgeBg: "bg-rose-600", activeCls: "border-rose-500 bg-rose-50/60 dark:bg-rose-950/30 shadow-sm", hoverCls: "hover:border-rose-300" },
+  { mode: "math_match", Icon: Puzzle, iconColor: "text-cyan-600", badgeBg: "bg-cyan-600", activeCls: "border-cyan-500 bg-cyan-50/60 dark:bg-cyan-950/30 shadow-sm", hoverCls: "hover:border-cyan-300" },
+  { mode: "step_ladder", Icon: TrendingUp, iconColor: "text-emerald-600", badgeBg: "bg-emerald-600", activeCls: "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 shadow-sm", hoverCls: "hover:border-emerald-300" },
+  { mode: "tf_court", Icon: Scale, iconColor: "text-indigo-600", badgeBg: "bg-indigo-600", activeCls: "border-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/30 shadow-sm", hoverCls: "hover:border-indigo-300" },
 ];
 
 const EXTENDED_MODE_CARDS: ModeCardMeta[] = [
@@ -421,6 +436,39 @@ function GamesContent() {
                   </div>
                 );
               })}
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                🎯 4 Chế Độ Toán Chuyên Sâu (Soi lỗi · Ghép đôi · Phân hóa · Đúng/Sai BGD 2025)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {SPECIALIZED_MATH_CARDS.map(({ mode, Icon, iconColor, badgeBg, activeCls, hoverCls }) => {
+                  const item = GAME_CATALOG[mode];
+                  return (
+                    <div
+                      key={mode}
+                      onClick={() => handleSelectMode(mode)}
+                      className={`p-4 rounded-2xl border-2 cursor-pointer space-y-2 transition-all ${
+                        selectedMode === mode ? activeCls : `border-border bg-card ${hoverCls}`
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <Icon className={`w-6 h-6 shrink-0 ${iconColor}`} />
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full ${badgeBg} text-white font-bold truncate`}>
+                          {item.badge}
+                        </span>
+                      </div>
+                      <div className="font-bold text-sm text-foreground">
+                        {item.icon} {item.name}
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        {item.tagline}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-3">

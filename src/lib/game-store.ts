@@ -16,7 +16,11 @@ export type GameMode =
   | "cyber_gates"
   | "farm"
   | "tower_defense"
-  | "gold_miner";
+  | "gold_miner"
+  | "error_detective"
+  | "math_match"
+  | "step_ladder"
+  | "tf_court";
 export type GameControlMode = "mobile_pin" | "tv_teams" | "plickers_class";
 export type GamePacingMode = "synchronized" | "rush" | "untimed";
 export type RoomState = "lobby" | "question" | "reveal" | "ended";
