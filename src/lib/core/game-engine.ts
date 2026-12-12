@@ -378,6 +378,7 @@ export const GAME_MODE_STRATEGIES: Record<GameMode, GameModeStrategy> = {
   math_match: new BaseModeStrategy("math_match", 40, 100, 80, 35, false),
   step_ladder: new BaseModeStrategy("step_ladder", 60, 120, 20, 50, false),
   tf_court: new BaseModeStrategy("tf_court", 90, 160, 20, 30, false),
+  review_train: new BaseModeStrategy("review_train", 60, 120, 40, 30, false),
 };
 
 declare global {

@@ -26,12 +26,14 @@ import {
 import { GAME_AVATARS, getAvatarInfo } from "@/lib/avatars";
 import { MathText } from "@/components/MathText";
 import { OptionFigure, QuestionFigures } from "@/components/QuestionFigures";
+import { SoloFlashcardsStudy } from "@/components/games/SoloFlashcardsStudy";
 import { launchConfetti, playSfx } from "@/lib/effects";
 import { LEVEL_LABELS, questionTypeLabel, useStudentFontSize } from "@/lib/student-typography";
 
 function SoloGameContent({ examId }: { examId: string }) {
   const searchParams = useSearchParams();
   const modeParam = searchParams.get("mode") || "race";
+  const studyParam = searchParams.get("study");
   const { classes: fontCls, cycleFont } = useStudentFontSize();
 
   const [exam, setExam] = useState<PublicExam | null>(null);
@@ -41,7 +43,9 @@ function SoloGameContent({ examId }: { examId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   // Student identity
-  const [phase, setPhase] = useState<"setup" | "playing" | "finished">("setup");
+  const [phase, setPhase] = useState<"setup" | "playing" | "finished" | "flashcards">(
+    studyParam === "flashcards" ? "flashcards" : "setup"
+  );
   const [className, setClassName] = useState("12A1");
   const [studentStt, setStudentStt] = useState<number>(1);
   const [studentPin, setStudentPin] = useState("");
@@ -295,6 +299,14 @@ function SoloGameContent({ examId }: { examId: string }) {
 
   const activeRoster = rosterClasses.find((c) => c.name === className) || rosterClasses[0];
 
+  if (phase === "flashcards") {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-indigo-950 via-slate-950 to-slate-950 text-white p-4 sm:p-8">
+        <SoloFlashcardsStudy exam={exam} onExit={() => setPhase("setup")} />
+      </div>
+    );
+  }
+
   if (phase === "setup") {
     return (
       <div className="min-h-screen bg-gradient-to-b from-indigo-950 via-slate-950 to-slate-950 text-white p-4 sm:p-8">
@@ -318,6 +330,14 @@ function SoloGameContent({ examId }: { examId: string }) {
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setPhase("flashcards")}
+              className="w-full py-2.5 px-4 rounded-2xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <span>🃏 Lật Thẻ Flashcards Tự Học (Ôn lại / Đã thuộc — Không tính giờ)</span>
+            </button>
 
             {rosterClasses.length > 0 ? (
               <div className="space-y-3 text-xs">

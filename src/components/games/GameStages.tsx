@@ -691,6 +691,60 @@ export function GameStageVisualizer({
     );
   }
 
+  if (room.mode === "review_train") {
+    const stations = ["Khởi Hành", "Ga 1", "Ga 2", "Ga 3", "Ga 4", "Ga 5", "Ga 6", "Về Đích"];
+    const totalQ = Math.max(1, room.totalQuestions);
+    const totalCorrect = room.players.reduce((sum, p) => sum + (p.correctCount ?? 0), 0);
+    const avgCorrect = room.players.length > 0 ? totalCorrect / room.players.length : 0;
+    const progressPct = Math.min(100, Math.round(((room.currentQuestionIndex + (room.state === "reveal" ? 1 : 0)) / totalQ) * 100));
+    const currentStationIdx = Math.min(stations.length - 1, Math.floor((progressPct / 100) * (stations.length - 1)));
+    const distanceKm = Math.round(avgCorrect * 125 + progressPct * 4);
+
+    return (
+      <div className="p-4 rounded-2xl border-2 border-amber-500/40 bg-gradient-to-r from-slate-950 via-amber-950/35 to-slate-950 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold tracking-wider text-white">
+          <span>🚂 CHUYẾN TÀU ÔN TẬP · 8 GA HÀNH TRÌNH</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-mono">
+            {distanceKm} km · {stations[currentStationIdx]} ({room.players.filter((p) => p.answered).length}/{room.players.length} đã chốt)
+          </span>
+        </div>
+
+        {/* 8-station railway track */}
+        <div className="relative pt-4 pb-1 px-2">
+          <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-amber-500 via-orange-400 to-emerald-400 transition-all duration-700"
+              style={{ width: `${Math.max(6, progressPct)}%` }}
+            />
+          </div>
+          <div className="mt-2 grid grid-cols-8 gap-1 text-center">
+            {stations.map((st, idx) => (
+              <div
+                key={st}
+                className={`text-[10px] font-bold truncate ${
+                  idx === currentStationIdx
+                    ? "text-amber-300"
+                    : idx < currentStationIdx
+                    ? "text-emerald-400"
+                    : "text-slate-500"
+                }`}
+              >
+                {idx === currentStationIdx ? "🚂 " : idx < currentStationIdx ? "✓ " : ""}
+                {st}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {room.state === "reveal" && (
+          <div className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs font-semibold text-emerald-200 flex items-center justify-between gap-2">
+            <span>⏸️ Nhịp Dừng Sư Phạm: Thầy/Cô dành 20–30 giây chốt nhanh công thức &amp; lỗi sai câu vừa rồi trước khi cho tàu chạy tiếp!</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return null;
 }
 

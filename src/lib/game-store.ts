@@ -20,7 +20,8 @@ export type GameMode =
   | "error_detective"
   | "math_match"
   | "step_ladder"
-  | "tf_court";
+  | "tf_court"
+  | "review_train";
 export type GameControlMode = "mobile_pin" | "tv_teams" | "plickers_class";
 export type GamePacingMode = "synchronized" | "rush" | "untimed";
 export type RoomState = "lobby" | "question" | "reveal" | "ended";

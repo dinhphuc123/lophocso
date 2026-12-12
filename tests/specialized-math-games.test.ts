@@ -6,7 +6,7 @@ import { CYBER_GATES_PACKS } from "../src/lib/cyber-gates-presets";
 import type { GameMode } from "../src/lib/game-store";
 
 describe("specialized-math-games: 4 new THPT Math modes", () => {
-  const modes: GameMode[] = ["error_detective", "math_match", "step_ladder", "tf_court"];
+  const modes: GameMode[] = ["error_detective", "math_match", "step_ladder", "tf_court", "review_train"];
 
   it("registers strategy and catalog metadata for all 4 specialized Math modes", () => {
     for (const mode of modes) {

@@ -25,7 +25,10 @@ import {
   Puzzle,
   TrendingUp,
   Scale,
+  TrainFront,
+  Shuffle,
 } from "lucide-react";
+import { ClassroomPickerModal } from "@/components/games/ClassroomPickerModal";
 import { ClassRoom, Exam } from "@/lib/types";
 import { GameControlMode, GameMode, GamePacingMode } from "@/lib/game-store";
 import { CYBER_GATES_PACKS } from "@/lib/cyber-gates-presets";
@@ -45,6 +48,7 @@ const VALID_MODES: GameMode[] = [
   "math_match",
   "step_ladder",
   "tf_court",
+  "review_train",
 ];
 
 interface ModeCardMeta {
@@ -71,6 +75,7 @@ const SPECIALIZED_MATH_CARDS: ModeCardMeta[] = [
 ];
 
 const EXTENDED_MODE_CARDS: ModeCardMeta[] = [
+  { mode: "review_train", Icon: TrainFront, iconColor: "text-amber-600", badgeBg: "bg-amber-600", activeCls: "border-amber-500 bg-amber-50/60 dark:bg-amber-950/30 shadow-sm", hoverCls: "hover:border-amber-300" },
   { mode: "farm", Icon: Sprout, iconColor: "text-emerald-600", badgeBg: "bg-emerald-600", activeCls: "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30 shadow-sm", hoverCls: "hover:border-emerald-300" },
   { mode: "tower_defense", Icon: Castle, iconColor: "text-cyan-600", badgeBg: "bg-cyan-600", activeCls: "border-cyan-500 bg-cyan-50/60 dark:bg-cyan-950/30 shadow-sm", hoverCls: "hover:border-cyan-300" },
   { mode: "gold_miner", Icon: Pickaxe, iconColor: "text-yellow-600", badgeBg: "bg-yellow-600", activeCls: "border-yellow-500 bg-yellow-50/60 dark:bg-yellow-950/30 shadow-sm", hoverCls: "hover:border-yellow-400" },
@@ -97,6 +102,7 @@ function GamesContent() {
   const [showExtendedModes, setShowExtendedModes] = useState<boolean>(
     Boolean(modeParam && EXTENDED_MODE_SET.has(modeParam))
   );
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [controlMode, setControlMode] = useState<GameControlMode>("mobile_pin");
   const [pacingMode, setPacingMode] = useState<GamePacingMode>("synchronized");
   const [rushDurationMin, setRushDurationMin] = useState<number>(5);
@@ -251,10 +257,25 @@ function GamesContent() {
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            8 hình thức tổ chức tiết học chuyên nghiệp · Tự động bảo vệ giờ làm nháp câu VD–VDC · Đánh giá kép Điểm thi đấu &amp; Thực lực (%).
+            Chuẩn sư phạm BGD 2025 · Tự động bảo vệ giờ làm nháp câu VD–VDC · Đánh giá kép Điểm thi đấu &amp; Thực lực (%).
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-xs transition-colors cursor-pointer shrink-0"
+        >
+          <Shuffle className="w-4 h-4" />
+          <span>🎡 Quay gọi tên / Chia tổ</span>
+        </button>
       </div>
+
+      <ClassroomPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        classes={classes}
+        initialClassName={selectedClassName}
+      />
 
       {error && (
         <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950 dark:border-rose-900 dark:text-rose-300 text-xs font-semibold flex items-center justify-between">

@@ -208,6 +208,21 @@ export const GAME_CATALOG: Record<GameMode, GameCatalogItem> = {
     ],
     proTip: "Chỉ cần sai 1 ý sẽ mất nửa số điểm — hãy kiểm tra kỹ phản ví dụ cho mỗi mệnh đề!",
   },
+  review_train: {
+    mode: "review_train",
+    icon: "🚂",
+    name: "Chuyến Tàu Ôn Tập",
+    shortName: "Chuyến Tàu Ôn Tập",
+    badge: "CHIẾU TIVI · 8 GA ÔN TẬP",
+    pedagogyFit: "Tổng ôn chương / Dự giờ · Cả lớp cùng đẩy tàu về đích",
+    tagline: "Đoàn tàu Tri Thức vượt 8 ga hành trình trên Tivi! Mỗi câu cả lớp trả lời đúng giúp tàu tiến thêm km, kèm Nhịp Dừng Sư Phạm để GV chốt bài.",
+    howToPlay: [
+      "Cả lớp (cá nhân hoặc 4 Tổ) cùng giải từng câu Toán để đẩy Chuyến Tàu vượt 8 ga từ Khởi Hành đến Về Đích.",
+      "Mỗi câu đúng cộng km cho đoàn tàu chung của lớp; khi công bố đáp án, Tivi hiện Nhịp Dừng Sư Phạm để Thầy/Cô giảng nhanh lỗi sai.",
+      "Phù hợp cả chế độ 4 Tổ trên Tivi (0 thiết bị HS) lẫn điện thoại cá nhân.",
+    ],
+    proTip: "Dùng rất mượt cho tiết ôn tập chương hoặc tiết thao giảng — học sinh vừa hào hứng vừa có nhịp dừng chốt kiến thức!",
+  },
 };
 
 export const POWERUP_INFO: Record<
